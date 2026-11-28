@@ -406,7 +406,8 @@ func captureStdout(t *testing.T, fn func()) string {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		io.Copy(&buf, r)
+		// A read error ends the copy; what was read is what the test checks.
+		_, _ = io.Copy(&buf, r)
 	}()
 
 	fn()
