@@ -142,7 +142,7 @@ func (s *Server) answer(query []byte) ([]byte, bool) {
 		}
 	}
 	if !known {
-		resp.Header.RCode = dnsmessage.RCodeNameError
+		resp.RCode = dnsmessage.RCodeNameError
 	}
 	out, err := resp.Pack()
 	if err != nil {

@@ -1627,7 +1627,7 @@ func (m Model) finalSummaryFor(s *TargetSession) string {
 	// Guard: if the session failed to resolve (errored spec), emit a short error
 	// line and return early. Avoids nil-dereference on s.targetIP.String().
 	if s.startErr != nil {
-		b.WriteString(fmt.Sprintf("via — %s — error: %v\n", s.target, s.startErr))
+		fmt.Fprintf(&b, "via — %s — error: %v\n", s.target, s.startErr)
 		return b.String()
 	}
 
@@ -1646,9 +1646,9 @@ func (m Model) finalSummaryFor(s *TargetSession) string {
 		targetIPStr = s.targetIP.String()
 	}
 	if multipath {
-		b.WriteString(fmt.Sprintf("via — %s (%s) — %s — %d flows\n", s.target, targetIPStr, protoLabel, s.probeCfg.NumPaths))
+		fmt.Fprintf(&b, "via — %s (%s) — %s — %d flows\n", s.target, targetIPStr, protoLabel, s.probeCfg.NumPaths)
 	} else {
-		b.WriteString(fmt.Sprintf("via — %s (%s) — %s\n", s.target, targetIPStr, protoLabel))
+		fmt.Fprintf(&b, "via — %s (%s) — %s\n", s.target, targetIPStr, protoLabel)
 	}
 
 	// No row to show because no probe could be sent: the summary says so in
@@ -1677,11 +1677,11 @@ func (m Model) finalSummaryFor(s *TargetSession) string {
 
 	// Column headers
 	if multipath {
-		b.WriteString(fmt.Sprintf("%-3s "+ipFmt+" %-22s %-20s %-8s %-5s %-7s %-7s %-7s %-7s %-7s %-8s %-5s\n",
-			"#", "IP", "Hostname", "ASN", "Loss%", "Rnd", "Avg", "Best", "Wrst", "StDev", "Last", "Flows", "Stab"))
+		fmt.Fprintf(&b, "%-3s "+ipFmt+" %-22s %-20s %-8s %-5s %-7s %-7s %-7s %-7s %-7s %-8s %-5s\n",
+			"#", "IP", "Hostname", "ASN", "Loss%", "Rnd", "Avg", "Best", "Wrst", "StDev", "Last", "Flows", "Stab")
 	} else {
-		b.WriteString(fmt.Sprintf("%-3s "+ipFmt+" %-22s %-20s %-8s %-5s %-7s %-7s %-7s %-7s %-7s\n",
-			"#", "IP", "Hostname", "ASN", "Loss%", "Rnd", "Avg", "Best", "Wrst", "StDev", "Last"))
+		fmt.Fprintf(&b, "%-3s "+ipFmt+" %-22s %-20s %-8s %-5s %-7s %-7s %-7s %-7s %-7s\n",
+			"#", "IP", "Hostname", "ASN", "Loss%", "Rnd", "Avg", "Best", "Wrst", "StDev", "Last")
 	}
 
 	prevASN := 0
@@ -1689,7 +1689,7 @@ func (m Model) finalSummaryFor(s *TargetSession) string {
 	for ttl := 1; ttl <= maxTTL; ttl++ {
 		h, ok := hopMap[ttl]
 		if !ok || h.GetIP() == nil {
-			b.WriteString(fmt.Sprintf("%-3d *\n", ttl))
+			fmt.Fprintf(&b, "%-3d *\n", ttl)
 			continue
 		}
 
@@ -1741,7 +1741,7 @@ func (m Model) finalSummaryFor(s *TargetSession) string {
 				flows := hop.FormatFlowIDs(node.GetFlowIDs())
 				stab := fmt.Sprintf("%.0f%%", node.StabilityPercent())
 
-				b.WriteString(fmt.Sprintf("%-3d "+ipFmt+" %s %s %-8s %-5s %-7s %-7s %-7s %-7s %-7s %-8s %-5s\n",
+				fmt.Fprintf(&b, "%-3d "+ipFmt+" %s %s %-8s %-5s %-7s %-7s %-7s %-7s %-7s %-8s %-5s\n",
 					ttl,
 					ip.String(),
 					hostname,
@@ -1755,7 +1755,7 @@ func (m Model) finalSummaryFor(s *TargetSession) string {
 					fmt.Sprintf("%.1f", last),
 					flows,
 					stab,
-				))
+				)
 				if currentASN != 0 {
 					prevASN = currentASN
 				}
@@ -1797,7 +1797,7 @@ func (m Model) finalSummaryFor(s *TargetSession) string {
 					flows = hop.FormatFlowIDs(nodes[0].GetFlowIDs())
 					stab = fmt.Sprintf("%.0f%%", nodes[0].StabilityPercent())
 				}
-				b.WriteString(fmt.Sprintf("%-3d "+ipFmt+" %s %s %-8s %-5s %-7s %-7s %-7s %-7s %-7s %-8s %-5s\n",
+				fmt.Fprintf(&b, "%-3d "+ipFmt+" %s %s %-8s %-5s %-7s %-7s %-7s %-7s %-7s %-8s %-5s\n",
 					ttl,
 					ip.String(),
 					hostname,
@@ -1811,9 +1811,9 @@ func (m Model) finalSummaryFor(s *TargetSession) string {
 					fmt.Sprintf("%.1f", last),
 					flows,
 					stab,
-				))
+				)
 			} else {
-				b.WriteString(fmt.Sprintf("%-3d "+ipFmt+" %s %s %-8s %-5s %-7s %-7s %-7s %-7s %-7s\n",
+				fmt.Fprintf(&b, "%-3d "+ipFmt+" %s %s %-8s %-5s %-7s %-7s %-7s %-7s %-7s\n",
 					ttl,
 					ip.String(),
 					hostname,
@@ -1825,7 +1825,7 @@ func (m Model) finalSummaryFor(s *TargetSession) string {
 					fmt.Sprintf("%.1f", maxRTT),
 					fmt.Sprintf("%.1f", stdev),
 					fmt.Sprintf("%.1f", last),
-				))
+				)
 			}
 			if currentASN != 0 {
 				prevASN = currentASN

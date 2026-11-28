@@ -2,9 +2,7 @@ package probe
 
 import (
 	"go/ast"
-	"go/parser"
 	"go/token"
-	"io/fs"
 	"sort"
 	"strings"
 	"testing"
@@ -16,12 +14,9 @@ import (
 // has no deadline and can block the round loop again.
 func TestSendPath_EveryWriteGoesThroughSend(t *testing.T) {
 	fset := token.NewFileSet()
-	pkgs, err := parser.ParseDir(fset, ".", func(fi fs.FileInfo) bool {
-		return !strings.HasSuffix(fi.Name(), "_test.go")
+	files := parseSources(t, fset, func(name string) bool {
+		return !strings.HasSuffix(name, "_test.go")
 	}, 0)
-	if err != nil {
-		t.Fatalf("parse package: %v", err)
-	}
 
 	// Where a write call may be: the one guarded call in send, and the two
 	// senders handing it to their socket.
@@ -33,31 +28,29 @@ func TestSendPath_EveryWriteGoesThroughSend(t *testing.T) {
 	writeCalls := map[string]bool{"WriteTo": true, "Write": true, "WriteMsgIP": true, "WriteToIP": true, "Sendto": true}
 
 	var found []string
-	for _, pkg := range pkgs {
-		for fname, file := range pkg.Files {
-			for _, decl := range file.Decls {
-				fn, ok := decl.(*ast.FuncDecl)
-				if !ok || fn.Body == nil {
-					continue
-				}
-				where := fname + ":" + funcName(fn)
-				ast.Inspect(fn.Body, func(n ast.Node) bool {
-					call, ok := n.(*ast.CallExpr)
-					if !ok {
-						return true
-					}
-					sel, ok := call.Fun.(*ast.SelectorExpr)
-					if !ok || !writeCalls[sel.Sel.Name] {
-						return true
-					}
-					found = append(found, where)
-					if !allowed[where] {
-						t.Errorf("%s: %s.%s called outside Tracer.send: this write has no deadline",
-							fset.Position(call.Pos()), exprString(sel.X), sel.Sel.Name)
-					}
-					return true
-				})
+	for fname, file := range files {
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
 			}
+			where := fname + ":" + funcName(fn)
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				sel, ok := call.Fun.(*ast.SelectorExpr)
+				if !ok || !writeCalls[sel.Sel.Name] {
+					return true
+				}
+				found = append(found, where)
+				if !allowed[where] {
+					t.Errorf("%s: %s.%s called outside Tracer.send: this write has no deadline",
+						fset.Position(call.Pos()), exprString(sel.X), sel.Sel.Name)
+				}
+				return true
+			})
 		}
 	}
 	sort.Strings(found)

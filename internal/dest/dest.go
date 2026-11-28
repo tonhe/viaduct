@@ -160,7 +160,7 @@ func (t *Tracker) EndRound(probedTo, maxTTL int) {
 	}
 	router := 0
 	for f, ttl := range t.routers {
-		if t.known[f] && !(f.Aux && own) && ttl > router {
+		if t.known[f] && (!f.Aux || !own) && ttl > router {
 			router = ttl
 		}
 	}

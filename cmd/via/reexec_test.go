@@ -50,9 +50,9 @@ func fakeReExec(t *testing.T, euid int, goos string, sudo func() error) *int {
 }
 
 // executeDenied runs rawSocketDenied inside a cobra command, the way runTrace
-// does, and returns what cobra printed, the error Execute returned, and the
-// exit status main would use for it.
-func executeDenied(t *testing.T, sockErr error) (stderr string, err error, status int) {
+// does, and returns what cobra printed, the exit status main would use for
+// the error Execute returned, and that error.
+func executeDenied(t *testing.T, sockErr error) (stderr string, status int, err error) {
 	t.Helper()
 	var buf bytes.Buffer
 	root := &cobra.Command{
@@ -66,7 +66,7 @@ func executeDenied(t *testing.T, sockErr error) (stderr string, err error, statu
 	root.SetOut(&buf)
 	root.SetErr(&buf)
 	err = root.Execute()
-	return buf.String(), err, exitStatus(err)
+	return buf.String(), exitStatus(err), err
 }
 
 func TestRawSocketDenied_ReExecOutcome(t *testing.T) {
@@ -132,7 +132,7 @@ func TestRawSocketDenied_ReExecOutcome(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := fakeReExec(t, tc.euid, "linux", func() error { return tc.sudo(t) })
 
-			stderr, err, status := executeDenied(t, sockErr)
+			stderr, status, err := executeDenied(t, sockErr)
 
 			if *calls != tc.wantCalls {
 				t.Errorf("sudo runs = %d, want %d", *calls, tc.wantCalls)

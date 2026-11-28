@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"go/ast"
-	"go/parser"
 	"go/token"
-	"io/fs"
 	"net"
 	"sort"
 	"strings"
@@ -201,12 +199,9 @@ func TestBindToSource(t *testing.T) {
 // it: such a socket is unbound, and the kernel picks its packets' source.
 func TestProbeSockets_EveryOpenGoesThroughBindToSource(t *testing.T) {
 	fset := token.NewFileSet()
-	pkgs, err := parser.ParseDir(fset, ".", func(fi fs.FileInfo) bool {
-		return !strings.HasSuffix(fi.Name(), "_test.go")
+	files := parseSources(t, fset, func(name string) bool {
+		return !strings.HasSuffix(name, "_test.go")
 	}, 0)
-	if err != nil {
-		t.Fatalf("parse package: %v", err)
-	}
 
 	// Direct opens that are not probe sockets of a trace.
 	allowedDirect := map[string]bool{
@@ -214,33 +209,31 @@ func TestProbeSockets_EveryOpenGoesThroughBindToSource(t *testing.T) {
 		"probe.go:defaultListenICMP": true,
 	}
 	var bound []string
-	for _, pkg := range pkgs {
-		for fname, file := range pkg.Files {
-			for _, decl := range file.Decls {
-				fn, ok := decl.(*ast.FuncDecl)
-				if !ok || fn.Body == nil {
-					continue
-				}
-				where := fname + ":" + funcName(fn)
-				ast.Inspect(fn.Body, func(n ast.Node) bool {
-					call, ok := n.(*ast.CallExpr)
-					if !ok {
-						return true
-					}
-					switch fun := call.Fun.(type) {
-					case *ast.Ident:
-						if fun.Name == "bindToSource" {
-							bound = append(bound, where)
-						}
-					case *ast.SelectorExpr:
-						if strings.HasPrefix(fun.Sel.Name, "Listen") && !allowedDirect[where] {
-							t.Errorf("%s: %s.%s called directly: the socket is not bound to the trace's source address",
-								fset.Position(call.Pos()), exprString(fun.X), fun.Sel.Name)
-						}
-					}
-					return true
-				})
+	for fname, file := range files {
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
 			}
+			where := fname + ":" + funcName(fn)
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				switch fun := call.Fun.(type) {
+				case *ast.Ident:
+					if fun.Name == "bindToSource" {
+						bound = append(bound, where)
+					}
+				case *ast.SelectorExpr:
+					if strings.HasPrefix(fun.Sel.Name, "Listen") && !allowedDirect[where] {
+						t.Errorf("%s: %s.%s called directly: the socket is not bound to the trace's source address",
+							fset.Position(call.Pos()), exprString(fun.X), fun.Sel.Name)
+					}
+				}
+				return true
+			})
 		}
 	}
 	sort.Strings(bound)

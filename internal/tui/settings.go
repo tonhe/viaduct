@@ -289,11 +289,6 @@ func (s SettingsModel) viewConfirmDiscard() string {
 		Bold(true)
 	footerStyle := lipgloss.NewStyle().Foreground(theme.Current.Base04).Background(bg)
 
-	innerW := boxW - 4
-	if innerW < 10 {
-		innerW = 10
-	}
-
 	items := []string{"Save changes", "Discard changes", "Go back"}
 
 	var rows []string
