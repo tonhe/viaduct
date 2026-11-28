@@ -88,7 +88,9 @@ func (s *Server) serve() {
 			return // closed
 		}
 		if out, ok := s.answer(buf[:n]); ok {
-			s.conn.WriteTo(out, from)
+			// An answer that cannot be sent is lost, as on a real network:
+			// the client's query times out.
+			_, _ = s.conn.WriteTo(out, from)
 		}
 	}
 }

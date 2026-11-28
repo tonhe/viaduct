@@ -20,7 +20,9 @@ func TestRunMultiReport_JSONTimestampsAreAllUTC(t *testing.T) {
 	}
 
 	installStubTracer(t, buildV4Results(), nil)
-	out := captureStdout(t, func() { runMultiReport(mixedSpecs(), "icmp", reportOpts{noASN: true}, "json") })
+	// mixedSpecs has a target that fails, so runMultiReport returns an
+	// error; TestRunMultiReport_JSONKeepsFailedTargetsAndFails checks it.
+	out := captureStdout(t, func() { _ = runMultiReport(mixedSpecs(), "icmp", reportOpts{noASN: true}, "json") })
 
 	var doc struct {
 		Timestamp string `json:"timestamp"`
