@@ -40,6 +40,10 @@ type destSim struct {
 	echoAnswered func(ip string) bool
 	echoTargets  []probe.EchoTarget // submitted when the last round closed
 	rounds       int
+	// tracer is the tracer's destination tracker: it sees the round's
+	// replies as the tracer's listener does, and its TTL goes in the
+	// round-end message (viaduct#334).
+	tracer dest.Tracker
 }
 
 func newDestSim(t *testing.T, opts ...testOpt) *destSim {
@@ -77,6 +81,12 @@ func (s *destSim) round(probes []simProbe) {
 		if p.from == "" {
 			continue
 		}
+		f := dest.Flow{Kind: int(p.pt), ID: p.flow, Aux: p.pt == probe.ProbeICMPTTL}
+		if p.from == destSimTarget {
+			s.tracer.Target(f, p.ttl)
+		} else {
+			s.tracer.Router(f, p.ttl)
+		}
 		s.m, _ = s.m.onHopUpdate(HopUpdateMsg{Result: probe.Result{
 			TTL: p.ttl, IP: net.ParseIP(p.from), RTT: 10 * time.Millisecond,
 			IsTarget: p.from == destSimTarget, FlowID: p.flow, ProbeType: p.pt,
@@ -92,7 +102,8 @@ func (s *destSim) round(probes []simProbe) {
 		}
 	}
 	s.sink.submitted = nil
-	s.m, _ = s.m.onRoundEnd(RoundEndMsg{})
+	s.tracer.EndRound(0, 0)
+	s.m, _ = s.m.onRoundEnd(RoundEndMsg{DestTTL: s.tracer.TTL()})
 	s.echoTargets = s.sink.submitted
 	s.rounds++
 }
@@ -566,12 +577,12 @@ func TestAlertEngine_KeepsItsStateWhenTheDestinationMoves(t *testing.T) {
 			table.Get(ttl).GetNodes()[0].MarkEchoSent()
 		}
 	}
-	CloseRound(table)
+	CloseRound(table, 0)
 	// lostRound sends one probe to TTL 4 and to TTL 5 and neither answers.
 	lostRound := func(e *AlertEngine, destTTL int) {
 		table.MarkRoundSentByType(4, 1, 0)
 		table.MarkRoundSentByType(5, 1, 0)
-		e.ObserveRound(table.Snapshot(), CloseRound(table), destTTL)
+		e.ObserveRound(table.Snapshot(), CloseRound(table, 0), destTTL)
 	}
 
 	e := NewAlertEngine(5, 0, 3)

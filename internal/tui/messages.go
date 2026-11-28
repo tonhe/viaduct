@@ -23,8 +23,12 @@ type HostnameMsg struct {
 type TickMsg time.Time
 
 // RoundEndMsg signals the end of a probe round for stability tracking.
+// DestTTL is the destination's TTL the tracer held when the round ended
+// (probe.Tracer.DestinationTTL), 0 while it has not placed the target. The
+// hop table takes it (hop.Table.EndRound).
 type RoundEndMsg struct {
 	TargetIdx int
+	DestTTL   int
 }
 
 // ProbeErrorMsg is sent when the probe engine of the target at TargetIdx

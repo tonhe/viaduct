@@ -25,6 +25,7 @@ type stalledTracer struct {
 	onRound    probe.RoundMarker
 	onRoundEnd func()
 	byType     bool // the round marker took the per-type report
+	stubDest
 }
 
 func (s *stalledTracer) SetOnRoundSent(r probe.RoundMarker)   { s.onRound = r }
@@ -47,6 +48,7 @@ func (s *stalledTracer) Run(_ context.Context, out chan<- probe.Result) error {
 		if r.ProbeType == probe.ProbeICMPTTL {
 			s.mark(r.TTL, 1, 2)
 		}
+		s.note(r)
 		out <- r
 	}
 	// The collector applies results on its own goroutine; the round is closed
@@ -65,6 +67,7 @@ func (s *stalledTracer) Run(_ context.Context, out chan<- probe.Result) error {
 		}
 		time.Sleep(time.Millisecond)
 	}
+	s.endRound()
 	s.onRoundEnd()
 
 	// The socket stalls: every send of every later round fails or is skipped.
@@ -72,6 +75,7 @@ func (s *stalledTracer) Run(_ context.Context, out chan<- probe.Result) error {
 		for ttl := 1; ttl <= last.TTL; ttl++ {
 			s.mark(ttl, 0, 0)
 		}
+		s.endRound()
 		s.onRoundEnd()
 	}
 	return nil

@@ -37,6 +37,17 @@ type scriptedTracer struct {
 	rounds     [][]scriptedProbe
 	onRound    probe.RoundMarker
 	onRoundEnd func()
+	stubDest
+	// destTTL, when not 0, is the destination's TTL the tracer gives at
+	// every round end, whatever its replies say.
+	destTTL int
+}
+
+func (s *scriptedTracer) DestinationTTL() int {
+	if s.destTTL != 0 {
+		return s.destTTL
+	}
+	return s.stubDest.DestinationTTL()
 }
 
 func (s *scriptedTracer) SetOnRoundSent(r probe.RoundMarker)   { s.onRound = r }
@@ -66,8 +77,10 @@ func (s *scriptedTracer) Run(_ context.Context, out chan<- probe.Result) error {
 				continue
 			}
 			answered[p.ttl]++
-			out <- probe.Result{TTL: p.ttl, IP: net.ParseIP(p.from), RTT: time.Millisecond,
+			r := probe.Result{TTL: p.ttl, IP: net.ParseIP(p.from), RTT: time.Millisecond,
 				IsTarget: p.from == scriptTarget, FlowID: p.flow, ProbeType: p.pt}
+			s.note(r)
+			out <- r
 		}
 		// The collector applies results on its own goroutine: wait for it.
 		deadline := time.Now().Add(5 * time.Second)
@@ -77,6 +90,7 @@ func (s *scriptedTracer) Run(_ context.Context, out chan<- probe.Result) error {
 			}
 			time.Sleep(time.Millisecond)
 		}
+		s.endRound()
 		s.onRoundEnd()
 	}
 	return nil
@@ -423,5 +437,47 @@ func TestPathMaxTTL(t *testing.T) {
 	}
 	if got := pathMaxTTL(table); got != 2 {
 		t.Errorf("target answered at TTL 2 to 5: %d, want 2", got)
+	}
+}
+
+// Report mode takes the destination's TTL from the tracer at each round end
+// (viaduct#334). The replies put the target at TTL 3 and 4, with routers at
+// TTL 1 and 2, so the replies alone would place it at TTL 3. The tracer says
+// TTL 4, and the report, its JSON export and the debug log end there.
+func TestRunReport_TakesTheTracersDestinationTTL(t *testing.T) {
+	const rounds = 3
+	var script [][]scriptedProbe
+	for r := 0; r < rounds; r++ {
+		var round []scriptedProbe
+		for ttl := 1; ttl <= 4; ttl++ {
+			p := scriptedProbe{ttl: ttl, pt: probe.ProbeICMPTTL, from: scriptRouter(ttl)}
+			if ttl >= 3 {
+				p.from = scriptTarget
+			}
+			round = append(round, p)
+		}
+		script = append(script, round)
+	}
+	orig := newTracer
+	newTracer = func(net.IP, probe.Config) tracerIface { return &scriptedTracer{rounds: script, destTTL: 4} }
+	t.Cleanup(func() { newTracer = orig })
+
+	sink := &lineSink{}
+	var runErr error
+	out := captureStdout(t, func() {
+		runErr = runReport("target.example", net.ParseIP(scriptTarget), scriptCfg("icmp", rounds, sink), "icmp", reportOpts{noASN: true}, "json")
+	})
+	if runErr != nil {
+		t.Fatalf("runReport: %v", runErr)
+	}
+	var report export.Report
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatalf("JSON: %v\n%s", err, out)
+	}
+	if len(report.Hops) != 4 {
+		t.Errorf("JSON: %d hops, want 4 (the destination at TTL 4, the tracer's)", len(report.Hops))
+	}
+	if got := debugDestination(t, sink.lines); got != 4 {
+		t.Errorf("debug log: destination at TTL %d, want 4", got)
 	}
 }

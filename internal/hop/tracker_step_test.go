@@ -9,14 +9,15 @@ import (
 	"github.com/tonhe/viaduct/internal/dest"
 )
 
-// The tracer and the hop table each keep a dest.Tracker and feed it the same
-// replies (viaduct#334). The tracer notes a reply when its listener matches
-// it and closes its round when the round's pause has elapsed. The table
-// notes the reply when the result reaches it, through a channel and, in the
-// TUI, the message loop, and closes its round when the round-end signal
-// does. A reply can therefore fall in different rounds for the two. These
-// tests feed the two the same replies, move one of them by a round for the
-// table, and record the destination's TTL each one holds after every round.
+// The tracer decides where the destination is, and the hop table takes its
+// TTL at each round end (viaduct#334). The tracer notes a reply when its
+// listener matches it and closes its round when the round's pause has
+// elapsed. The table gets the reply later, through a channel and, in the
+// TUI, the message loop, so a reply can fall in another round for it. When
+// the table kept a tracker of its own, such a reply put the two out of step
+// for up to three rounds, and in those rounds the table's destination row was
+// not probed. These tests move one reply by a round for the table and require
+// the table to report the tracer's TTL every round.
 
 // stepReply is one reply to a TTL-limited probe.
 type stepReply struct {
@@ -55,9 +56,10 @@ const stepMaxTTL = 30
 // The tracer probes up to its Reach, and sees every reply in the round it
 // was sent in. move says, for a reply of a round, by how many rounds it is
 // moved for the table: +1 when it reaches the table after the round-end
-// signal, -1 when a reply of the next round reaches it before. It returns
-// the destination's TTL each held after every round, and the TTL the tracer
-// probed up to in every round.
+// signal, -1 when a reply of the next round reaches it before. Each round end
+// hands the table the TTL the tracer holds. It returns the destination's TTL
+// each reported after every round, and the TTL the tracer probed up to in
+// every round.
 func stepRun(rounds int, targetAt func(int) int, move func(round int, r stepReply) int) (tracerTTL, tableTTL, probedTo []int) {
 	var tracer dest.Tracker
 	tbl := NewTable(stepMaxTTL)
@@ -84,9 +86,9 @@ func stepRun(rounds int, targetAt func(int) int, move func(round int, r stepRepl
 	for round := 0; round < rounds; round++ {
 		for _, r := range forTable[round] {
 			tbl.GetOrCreate(r.ttl).AddSample(r.ip(), time.Millisecond, r.flow, r.kind)
-			tbl.NoteReply(r.ttl, r.ip(), r.flow, r.kind, r.target)
+			tbl.NoteReply(r.ttl, r.ip(), r.target)
 		}
-		tbl.EndRound()
+		tbl.EndRound(tracerTTL[round])
 		tableTTL = append(tableTTL, tbl.TargetTTL())
 	}
 	return tracerTTL, tableTTL, probedTo
@@ -124,15 +126,29 @@ func TestTrackers_InStepWhenRepliesKeepTheirRound(t *testing.T) {
 	}
 }
 
+// requireInStep fails unless the table reported the tracer's TTL after every
+// round, and the tracer probed the table's destination row in the round that
+// followed.
+func requireInStep(t *testing.T, tracer, table, probedTo []int) {
+	t.Helper()
+	if !reflect.DeepEqual(tracer, table) {
+		t.Errorf("tracer %v, table %v; want the same every round", tracer, table)
+	}
+	for round := 0; round+1 < len(table); round++ {
+		if table[round] > probedTo[round+1] {
+			t.Errorf("round %d: the table's destination row is TTL %d, but round %d probed only up to TTL %d",
+				round, table[round], round+1, probedTo[round+1])
+		}
+	}
+}
+
 // Items 1, 2 and 4 of viaduct#334: one reply the tracer counted in round 4,
 // the router's at TTL 4 on flow 0, reaches the table in round 5, when the
-// path has become shorter. In the table's round 5 a router then answers
-// flow 0 at TTL 4, so its candidate is TTL 5, not 4. Its run down ends on
-// TTL 5, the highest candidate of the run, and it takes three more rounds to
-// reach TTL 4. The two disagree for three rounds, 7 to 9, and in those
-// rounds the tracer probes only up to TTL 4: the table's destination row,
-// TTL 5, is sent nothing.
-func TestTrackers_ALateReplyPutsTheTableOutOfStepForThreeRounds(t *testing.T) {
+// path has become shorter. A tracker of the table's own then counted a router
+// at TTL 4 in its round 5, stopped its run down at TTL 5 and stayed there for
+// rounds 7 to 9 while the tracer probed only up to TTL 4. Taking the tracer's
+// TTL, the table moves to TTL 4 with it in round 7.
+func TestTrackers_ALateReplyDoesNotPutTheTableOutOfStep(t *testing.T) {
 	late := func(round int, r stepReply) int {
 		if round == 4 && r.ttl == 4 && r.flow == 0 && !r.target {
 			return 1
@@ -141,55 +157,39 @@ func TestTrackers_ALateReplyPutsTheTableOutOfStepForThreeRounds(t *testing.T) {
 	}
 	tracer, table, probedTo := stepRun(14, shortensAt5, late)
 	wantTracer := []int{6, 6, 6, 6, 6, 6, 6, 4, 4, 4, 4, 4, 4, 4}
-	wantTable := []int{6, 6, 6, 6, 6, 6, 6, 5, 5, 5, 4, 4, 4, 4}
 	if !reflect.DeepEqual(tracer, wantTracer) {
 		t.Errorf("tracer's destination TTL per round = %v, want %v", tracer, wantTracer)
 	}
-	if !reflect.DeepEqual(table, wantTable) {
-		t.Errorf("table's destination TTL per round = %v, want %v", table, wantTable)
-	}
-	for round := 8; round <= 10; round++ {
-		if probedTo[round] != 4 {
-			t.Errorf("round %d probed up to TTL %d, want 4", round, probedTo[round])
-		}
-	}
+	requireInStep(t, tracer, table, probedTo)
 }
 
 // Item 1 of viaduct#334, the other way: in the TUI the round-end message
 // and the results travel separately, so a reply of the next round can reach
 // the table before the round closes there. Here the target's reply at TTL 8
-// on flow 0 in round 7 is counted in the table's round 6. The two disagree
-// for one round.
-func TestTrackers_AnEarlyReplyPutsTheTableOutOfStepForOneRound(t *testing.T) {
+// on flow 0 in round 7 is counted in the table's round 6. A tracker of the
+// table's own moved one round early; the table now does not.
+func TestTrackers_AnEarlyReplyDoesNotPutTheTableOutOfStep(t *testing.T) {
 	early := func(round int, r stepReply) int {
 		if round == 7 && r.ttl == 8 && r.flow == 0 && r.target {
 			return -1
 		}
 		return 0
 	}
-	tracer, table, _ := stepRun(14, lengthensAt5, early)
-	differ := 0
-	for i := range tracer {
-		if tracer[i] != table[i] {
-			differ++
-		}
-	}
-	if differ != 1 {
-		t.Errorf("tracer %v, table %v: differ in %d rounds, want 1", tracer, table, differ)
-	}
+	tracer, table, probedTo := stepRun(14, lengthensAt5, early)
+	requireInStep(t, tracer, table, probedTo)
 }
 
 // Item 3 of viaduct#334: auto mode falls back to ICMP after three rounds
 // without a UDP reply. The tier-1 ICMP TTL probes were answered all along,
-// so both trackers placed the target. The fallback resets the tracer's
-// tracker only, and closes the round on the table (OnRoundEnd) but not on
-// the tracer (no endDestinationRound). The two disagree for that round
-// alone: the tracer probes every TTL in the next, settles where the table
-// is, and they agree from then on.
-func TestTrackers_FallbackResetsOnlyTheTracer(t *testing.T) {
+// so the tracer had placed the target. The fallback resets the tracer's
+// tracker and closes the round (OnRoundEnd) without endDestinationRound, so
+// the round end hands the table 0. The table follows the reset: for that
+// round it reports the nearest TTL where the target is marked, as before a
+// first round, and from the next round the tracer's TTL again.
+func TestTrackers_TheTableFollowsTheFallbackReset(t *testing.T) {
 	var tracer dest.Tracker
 	tbl := NewTable(stepMaxTTL)
-	icmpRound := func(feedTracer bool, closeTracer bool) {
+	icmpRound := func(closeTracer bool) {
 		reach := tracer.Reach()
 		if reach == 0 {
 			reach = stepMaxTTL
@@ -197,40 +197,46 @@ func TestTrackers_FallbackResetsOnlyTheTracer(t *testing.T) {
 		for ttl := 1; ttl <= reach; ttl++ {
 			target := ttl >= 6
 			f := dest.Flow{Kind: int(KindICMPTTL), Aux: true}
-			if feedTracer {
-				if target {
-					tracer.Target(f, ttl)
-				} else {
-					tracer.Router(f, ttl)
-				}
+			if target {
+				tracer.Target(f, ttl)
+			} else {
+				tracer.Router(f, ttl)
 			}
 			r := stepReply{ttl: ttl, kind: KindICMPTTL, target: target}
 			tbl.GetOrCreate(ttl).AddSample(r.ip(), time.Millisecond, 0, KindICMPTTL)
-			tbl.NoteReply(ttl, r.ip(), 0, KindICMPTTL, target)
+			tbl.NoteReply(ttl, r.ip(), target)
 		}
 		if closeTracer {
 			tracer.EndRound(reach, stepMaxTTL)
 		}
-		tbl.EndRound()
 	}
+	// A stray reply from the target at TTL 3, before the trace settles: the
+	// nearest TTL where the target is marked is then 3, not 6.
+	tbl.GetOrCreate(3).AddSample(stepTargetIP, time.Millisecond, 1, KindPrimary)
+	tbl.NoteReply(3, stepTargetIP, true)
 	for i := 0; i < 2; i++ {
-		icmpRound(true, true)
+		icmpRound(true)
+		tbl.EndRound(tracer.TTL())
+		if got := tbl.TargetTTL(); got != 6 {
+			t.Fatalf("round %d: table %d, want 6", i+1, got)
+		}
 	}
 	// Round 3: replies are noted, then the fallback resets the tracer's
 	// tracker and the round ends without endDestinationRound.
-	reachBefore := tracer.Reach()
-	icmpRound(true, false)
+	icmpRound(false)
 	tracer.Reset()
-	if got, want := [2]int{tracer.TTL(), tbl.TargetTTL()}, [2]int{0, 6}; got != want {
-		t.Errorf("after the fallback round: tracer, table = %v, want %v", got, want)
+	tbl.EndRound(tracer.TTL())
+	if got := tbl.TargetTTL(); got != 3 {
+		t.Errorf("after the fallback round: table %d, want 3 (the nearest marked, as before a first round)", got)
 	}
-	if reachBefore != 6 || tracer.Reach() != 0 {
-		t.Errorf("reach before, after the fallback = %d, %d; want 6, 0 (every TTL)", reachBefore, tracer.Reach())
+	if tracer.Reach() != 0 {
+		t.Errorf("reach after the fallback = %d, want 0 (every TTL)", tracer.Reach())
 	}
 	for round := 4; round <= 8; round++ {
-		icmpRound(true, true)
-		if tracer.TTL() != tbl.TargetTTL() {
-			t.Errorf("round %d: tracer %d, table %d; want the same", round, tracer.TTL(), tbl.TargetTTL())
+		icmpRound(true)
+		tbl.EndRound(tracer.TTL())
+		if tracer.TTL() != 6 || tbl.TargetTTL() != 6 {
+			t.Errorf("round %d: tracer %d, table %d; want 6 for both", round, tracer.TTL(), tbl.TargetTTL())
 		}
 	}
 }

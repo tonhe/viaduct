@@ -213,7 +213,7 @@ Echoes go to the nodes of the path only, one per node per round, up to and inclu
 - If the first round loses the probe at the target's distance, the row starts further out, on a TTL the target also answers at, and comes down when the target has answered nearer in 3 rounds in a row. At very high loss that can take a hundred rounds or more; the loss figure is the target's either way.
 - <kbd>r</kbd> clears the measurements and keeps the destination's TTL.
 
-The TUI, report mode, the exports, the debug log and alerting all use this one destination TTL.
+The TUI, report mode, the exports, the debug log and alerting all use this one destination TTL, the one the tracer settles at the end of each round.
 
 ---
 

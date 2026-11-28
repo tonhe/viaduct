@@ -321,6 +321,7 @@ type stubTracer struct {
 	onRoundEnd    func()
 	onEchoSent    func(ip net.IP, ttl int)
 	echoSubmitted [][]probe.EchoTarget // one entry per SubmitEchoTargets call
+	stubDest
 }
 
 func (s *stubTracer) SetOnRoundSent(r probe.RoundMarker) { s.onRound = r }
@@ -345,6 +346,7 @@ func (s *stubTracer) Run(_ context.Context, out chan<- probe.Result) error {
 	// Identify the last result so we can confirm it reached the table.
 	var lastResult *probe.Result
 	for i := range s.results {
+		s.note(s.results[i])
 		out <- s.results[i]
 		lastResult = &s.results[i]
 	}
@@ -382,6 +384,7 @@ func (s *stubTracer) Run(_ context.Context, out chan<- probe.Result) error {
 		}
 	}
 	// Fire OnRoundEnd once so round-end accounting runs.
+	s.endRound()
 	if s.onRoundEnd != nil {
 		s.onRoundEnd()
 	}

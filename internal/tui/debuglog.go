@@ -103,9 +103,10 @@ func NewReportDebug(logf func(format string, args ...any), target, protocol stri
 }
 
 // CloseRound closes the round on every hop of table and on the table itself,
-// which settles the destination's TTL, and returns the TTLs probes were sent
-// to in that round.
-func CloseRound(table *hop.Table) map[int]bool {
+// which takes destTTL, the tracer's destination TTL at the round's end, as the
+// destination's (hop.Table.EndRound), and returns the TTLs probes were sent to
+// in that round.
+func CloseRound(table *hop.Table, destTTL int) map[int]bool {
 	hops := table.Snapshot()
 	sentTo := make(map[int]bool, len(hops))
 	for _, h := range hops {
@@ -114,7 +115,7 @@ func CloseRound(table *hop.Table) map[int]bool {
 		}
 		h.MarkRoundEnd()
 	}
-	table.EndRound()
+	table.EndRound(destTTL)
 	return sentTo
 }
 

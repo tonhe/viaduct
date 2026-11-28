@@ -345,7 +345,7 @@ func TestReportDebug_DrivesItsOwnAlertEngine(t *testing.T) {
 		for _, n := range h.GetNodes() {
 			n.MarkEchoSent() // never answered: the loss is real
 		}
-		d.RoundClosed(table, CloseRound(table))
+		d.RoundClosed(table, CloseRound(table, 0))
 	}
 	for i := 0; i < 25; i++ {
 		closeRound(true)
@@ -402,7 +402,7 @@ func TestDebugLog_HeldVerdict(t *testing.T) {
 		for _, n := range h.GetNodes() {
 			n.MarkEchoSent()
 		}
-		d.RoundClosed(table, CloseRound(table))
+		d.RoundClosed(table, CloseRound(table, 0))
 	}
 	if got := h.RateLimitState(); got != hop.RateLimitNo {
 		t.Fatalf("fixture: verdict = %v after 25 rounds, want no", got)
@@ -420,7 +420,7 @@ func TestDebugLog_HeldVerdict(t *testing.T) {
 			n.MarkEchoSent()
 		}
 		h.AddSample(a, time.Millisecond, 0, hop.KindEcho)
-		d.RoundClosed(table, CloseRound(table))
+		d.RoundClosed(table, CloseRound(table, 0))
 	}
 	for i := 0; i < 6; i++ { // rounds 26 to 31: round 30's snapshot is written
 		aRound()
@@ -467,7 +467,7 @@ func TestDebugLog_HopsBeyondDestination(t *testing.T) {
 		table.MarkRoundSentByType(2, 1, 2)
 		answer(1, router)
 		answer(2, dest)
-		d.RoundClosed(table, CloseRound(table))
+		d.RoundClosed(table, CloseRound(table, 0))
 	}
 	// Round one probes TTLs 1 to 4: the destination answers at 2 and at 3,
 	// nothing answers at 4.
@@ -479,7 +479,7 @@ func TestDebugLog_HopsBeyondDestination(t *testing.T) {
 	table.Get(2).MarkTarget(dest)
 	answer(3, dest)
 	table.Get(3).MarkTarget(dest)
-	d.RoundClosed(table, CloseRound(table))
+	d.RoundClosed(table, CloseRound(table, 0))
 	for i := 1; i < 10; i++ {
 		pathRound()
 	}
@@ -522,7 +522,7 @@ func TestDebugLog_NoBeyondMarkWithoutDestination(t *testing.T) {
 	for ttl := 1; ttl <= 3; ttl++ {
 		table.MarkRoundSentByType(ttl, 1, 2)
 	}
-	d.RoundClosed(table, CloseRound(table))
+	d.RoundClosed(table, CloseRound(table, 0))
 	d.Final(table)
 	if got := sink.containing(" final "); len(got) != 3 {
 		t.Fatalf("got %d final lines, want 3:\n%s", len(got), strings.Join(got, "\n"))
