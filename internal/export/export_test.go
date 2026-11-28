@@ -194,7 +194,9 @@ func TestWriteDOT(t *testing.T) {
 // TestBuildReport_HopWithNoNodes tests that a hop in the table that has no nodes
 // (GetIP() == nil) is treated as a gap hop in the exported report.
 // This kills the surviving mutant: "|| → &&" in the condition
-//   !ok || h.GetIP() == nil
+//
+//	!ok || h.GetIP() == nil
+//
 // With the mutation, a hop that exists in the table but has no nodes would NOT
 // be treated as a gap — instead it would try to iterate over empty nodes and
 // produce a hop with loss/sent data but no nodes. The gap path produces

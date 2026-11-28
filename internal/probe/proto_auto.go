@@ -32,7 +32,7 @@ func (a *AutoSelector) HasSwitched() bool {
 	return atomic.LoadInt32(&a.switched) == 1
 }
 
-func (a *AutoSelector) Name() string           { return a.active().Name() }
+func (a *AutoSelector) Name() string            { return a.active().Name() }
 func (a *AutoSelector) SupportsMultipath() bool { return a.active().SupportsMultipath() }
 
 func (a *AutoSelector) BuildProbe(flowID, ttl, seq int, cfg Config) ([]byte, probeKey, error) {

@@ -535,7 +535,7 @@ func TestAutoSelector_IdentifyResponse_PostFallback(t *testing.T) {
 	inner[17] = 0
 	inner[18] = 2
 	inner[19] = 100
-	inner[20] = 8   // Echo Request
+	inner[20] = 8 // Echo Request
 	inner[21] = 0
 	binary.BigEndian.PutUint16(inner[24:26], 0x5555) // ID
 	binary.BigEndian.PutUint16(inner[26:28], 10)     // seq
@@ -751,8 +751,8 @@ func TestASNReverseName_V6_IPv4MappedAddress(t *testing.T) {
 // so that ICMPTypeNum hits the default case and returns -1.
 type fakeICMPType struct{}
 
-func (fakeICMPType) String() string  { return "fake" }
-func (fakeICMPType) Protocol() int   { return 0 }
+func (fakeICMPType) String() string { return "fake" }
+func (fakeICMPType) Protocol() int  { return 0 }
 
 func TestICMPTypeNum_DefaultBranch(t *testing.T) {
 	got := ICMPTypeNum(fakeICMPType{})
@@ -816,11 +816,11 @@ func (m *mockPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
 }
 
 func (m *mockPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) { return len(p), nil }
-func (m *mockPacketConn) Close() error                                  { m.closed = true; return nil }
-func (m *mockPacketConn) LocalAddr() net.Addr                           { return mockAddr{"0.0.0.0:0"} }
-func (m *mockPacketConn) SetDeadline(t time.Time) error                 { return nil }
-func (m *mockPacketConn) SetReadDeadline(t time.Time) error             { return nil }
-func (m *mockPacketConn) SetWriteDeadline(t time.Time) error            { return nil }
+func (m *mockPacketConn) Close() error                                 { m.closed = true; return nil }
+func (m *mockPacketConn) LocalAddr() net.Addr                          { return mockAddr{"0.0.0.0:0"} }
+func (m *mockPacketConn) SetDeadline(t time.Time) error                { return nil }
+func (m *mockPacketConn) SetReadDeadline(t time.Time) error            { return nil }
+func (m *mockPacketConn) SetWriteDeadline(t time.Time) error           { return nil }
 
 func TestListenTCP_ViaFakeConn_MatchesSYNACK(t *testing.T) {
 	// Build a fake SYN-ACK response: server port=443 (src), our port=44000 (dst).
@@ -837,7 +837,7 @@ func TestListenTCP_ViaFakeConn_MatchesSYNACK(t *testing.T) {
 
 	conn := &mockPacketConn{
 		reads: []mockRead{
-			{data: synack},        // deliver SYN-ACK — should match and emit result
+			{data: synack}, // deliver SYN-ACK — should match and emit result
 		},
 	}
 
@@ -973,11 +973,11 @@ func (c *cancellingPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
 }
 
 func (c *cancellingPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) { return len(p), nil }
-func (c *cancellingPacketConn) Close() error                                  { return nil }
-func (c *cancellingPacketConn) LocalAddr() net.Addr                           { return mockAddr{"0.0.0.0:0"} }
-func (c *cancellingPacketConn) SetDeadline(t time.Time) error                 { return nil }
-func (c *cancellingPacketConn) SetReadDeadline(t time.Time) error             { return nil }
-func (c *cancellingPacketConn) SetWriteDeadline(t time.Time) error            { return nil }
+func (c *cancellingPacketConn) Close() error                                 { return nil }
+func (c *cancellingPacketConn) LocalAddr() net.Addr                          { return mockAddr{"0.0.0.0:0"} }
+func (c *cancellingPacketConn) SetDeadline(t time.Time) error                { return nil }
+func (c *cancellingPacketConn) SetReadDeadline(t time.Time) error            { return nil }
+func (c *cancellingPacketConn) SetWriteDeadline(t time.Time) error           { return nil }
 
 func TestListenTCP_ViaFakeConn_ResultCtxCancelRace(t *testing.T) {
 	// Hit the ctx.Done() case in the inner select of listenTCP:

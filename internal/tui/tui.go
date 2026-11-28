@@ -230,26 +230,26 @@ type Model struct {
 	focusedIdx int
 
 	// Global (non-per-target) fields.
-	version      string
-	resolver     *resolve.Resolver // read-only lookups only; submissions go through dnsSub
-	dnsSub       dnsSubmitter      // used by onHopUpdate; defaults to resolver
-	enricher     *asn.Enricher
-	startTime    time.Time
-	err          error
-	width        int
-	height       int
-	paused       bool
-	dnsEnabled   bool
-	viewMode     ViewMode
-	columnView   bool // true = side-by-side column layout (multi-target only)
-	scrollOffset int  // number of lines scrolled from bottom (0 = bottom)
-	autoScroll   bool // true = follow latest data
-	config       *config.Config // reference to persisted config
-	settings     *SettingsModel // nil when settings closed
-	showSettings bool
+	version          string
+	resolver         *resolve.Resolver // read-only lookups only; submissions go through dnsSub
+	dnsSub           dnsSubmitter      // used by onHopUpdate; defaults to resolver
+	enricher         *asn.Enricher
+	startTime        time.Time
+	err              error
+	width            int
+	height           int
+	paused           bool
+	dnsEnabled       bool
+	viewMode         ViewMode
+	columnView       bool           // true = side-by-side column layout (multi-target only)
+	scrollOffset     int            // number of lines scrolled from bottom (0 = bottom)
+	autoScroll       bool           // true = follow latest data
+	config           *config.Config // reference to persisted config
+	settings         *SettingsModel // nil when settings closed
+	showSettings     bool
 	exportStatusMsg  string
 	exportStatusTime time.Time
-	nowFunc          func() time.Time // for test determinism; nil defaults to time.Now
+	nowFunc          func() time.Time              // for test determinism; nil defaults to time.Now
 	asnLookup        func(net.IP) (asn.Info, bool) // test seam; nil = enricher.Lookup
 }
 
@@ -270,10 +270,10 @@ func New(target string, targetIP net.IP, cfg probe.Config, version string, proto
 	s := newSession(target, targetIP, cfg, protocolName, alertLoss, alertLatency, alertRounds, noAlert)
 	res := resolve.New(4)
 	return Model{
-		sessions:  []*TargetSession{s},
-		version:   version,
-		resolver:  res,
-		dnsSub:    res,
+		sessions: []*TargetSession{s},
+		version:  version,
+		resolver: res,
+		dnsSub:   res,
 		enricher: func() *asn.Enricher {
 			if noASN {
 				return nil
@@ -967,7 +967,7 @@ const trendWidth = 11
 // matching the logic in renderColumnHeader (parts joined with " ").
 func (l *columnLayout) computeWidth() int {
 	w := 3 + l.ipWidth + 8 + 7 // # + IP + Loss% + Avg (always present)
-	parts := 4                  // 4 fixed parts
+	parts := 4                 // 4 fixed parts
 	if l.showTree {
 		w += 4
 		parts++

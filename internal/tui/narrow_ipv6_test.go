@@ -170,7 +170,7 @@ func TestTruncateAddr(t *testing.T) {
 		n    int
 		want string
 	}{
-		{"192.0.2.1", 15, "192.0.2.1"},        // fits
+		{"192.0.2.1", 15, "192.0.2.1"},         // fits
 		{"203.0.113.254", 13, "203.0.113.254"}, // exactly fits
 		{v6, 39, v6},                           // exactly fits
 		{v6, 15, "2001:db…55:6661"},            // 7 + ellipsis + 7

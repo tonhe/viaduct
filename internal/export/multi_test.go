@@ -317,4 +317,3 @@ func TestWriteCSVMulti_RowCountAndOrder(t *testing.T) {
 		t.Fatalf("gap row ip column = %q, want %q", records[5][2], "*")
 	}
 }
-

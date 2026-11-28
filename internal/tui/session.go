@@ -33,9 +33,9 @@ type TargetSession struct {
 	switchStatusTime time.Time
 	alertEngine      *AlertEngine
 	debug            *RoundDebug // --debug-log round records; nil when off
-	startErr        error // resolution/family/socket failure; session never traces
-	marked           bool  // comparison mark for column view
-	notice           string // setup notice shown in the status bar (TargetSpec.Notice)
+	startErr         error       // resolution/family/socket failure; session never traces
+	marked           bool        // comparison mark for column view
+	notice           string      // setup notice shown in the status bar (TargetSpec.Notice)
 	// unsentRounds counts the rounds that closed while the hop table had no
 	// row: rounds in which no probe could be sent to any TTL, from the start
 	// of the trace or since the last reset. See noSendNotice.

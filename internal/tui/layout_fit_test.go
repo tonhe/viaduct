@@ -57,8 +57,8 @@ func hopRowsShown(view string) []int {
 
 func TestScroll_TopHopsReachableWithSummaryPanel(t *testing.T) {
 	for _, tc := range []struct {
-		name            string
-		w, h, n, hops   int
+		name          string
+		w, h, n, hops int
 	}{
 		{"3 targets, height 24, 30 hops", 120, 24, 3, 30},
 		{"16 targets, height 40, 25 hops", 120, 40, 16, 25},

@@ -102,20 +102,20 @@ func TestSaveLoad_RoundTrip(t *testing.T) {
 	setXDGTempDir(t)
 
 	want := &Config{
-		Theme:          "dracula",
-		Protocol:       "icmp",
-		MaxHops:        20,
-		Interval:       "500ms",
-		Paths:          4,
-		DisplayMode:    "health",
-		DNSLookups:     false,
-		ASNLookups:     false,
-		AlertEnabled:   false,
-		AlertLoss:      12.5,
-		AlertLatency:   "150ms",
-		AlertRounds:    7,
-		ExportFormat:   "csv",
-		IPFamily:       "4",
+		Theme:        "dracula",
+		Protocol:     "icmp",
+		MaxHops:      20,
+		Interval:     "500ms",
+		Paths:        4,
+		DisplayMode:  "health",
+		DNSLookups:   false,
+		ASNLookups:   false,
+		AlertEnabled: false,
+		AlertLoss:    12.5,
+		AlertLatency: "150ms",
+		AlertRounds:  7,
+		ExportFormat: "csv",
+		IPFamily:     "4",
 	}
 
 	if err := Save(want); err != nil {

@@ -12,38 +12,38 @@ import (
 
 // Config holds all via configuration values.
 type Config struct {
-	Theme          string  `toml:"theme"`
-	Protocol       string  `toml:"protocol"`
-	MaxHops        int     `toml:"max_hops"`
-	Interval       string  `toml:"interval"`
-	Paths          int     `toml:"paths"`
-	DisplayMode    string  `toml:"display_mode"`
-	DNSLookups     bool    `toml:"dns_lookups"`
-	ASNLookups     bool    `toml:"asn_lookups"`
-	AlertEnabled   bool    `toml:"alert_enabled"`
-	AlertLoss      float64 `toml:"alert_loss"`
-	AlertLatency   string  `toml:"alert_latency"`
-	AlertRounds    int     `toml:"alert_rounds"`
-	ExportFormat   string  `toml:"export_format"`
-	IPFamily       string  `toml:"ip_family"` // "auto" | "4" | "6"; default "auto"
+	Theme        string  `toml:"theme"`
+	Protocol     string  `toml:"protocol"`
+	MaxHops      int     `toml:"max_hops"`
+	Interval     string  `toml:"interval"`
+	Paths        int     `toml:"paths"`
+	DisplayMode  string  `toml:"display_mode"`
+	DNSLookups   bool    `toml:"dns_lookups"`
+	ASNLookups   bool    `toml:"asn_lookups"`
+	AlertEnabled bool    `toml:"alert_enabled"`
+	AlertLoss    float64 `toml:"alert_loss"`
+	AlertLatency string  `toml:"alert_latency"`
+	AlertRounds  int     `toml:"alert_rounds"`
+	ExportFormat string  `toml:"export_format"`
+	IPFamily     string  `toml:"ip_family"` // "auto" | "4" | "6"; default "auto"
 }
 
 // Default returns a Config with all default values applied.
 func Default() *Config {
 	return &Config{
-		Theme:          "solarized-dark",
-		Protocol:       "udp",
-		MaxHops:        30,
-		Interval:       "1s",
-		Paths:          6,
-		DisplayMode:    "default",
-		DNSLookups:     true,
-		ASNLookups:     true,
-		AlertEnabled:   true,
-		AlertLoss:      5.0,
-		AlertLatency:   "0s",
-		AlertRounds:    3,
-		IPFamily:       "auto",
+		Theme:        "solarized-dark",
+		Protocol:     "udp",
+		MaxHops:      30,
+		Interval:     "1s",
+		Paths:        6,
+		DisplayMode:  "default",
+		DNSLookups:   true,
+		ASNLookups:   true,
+		AlertEnabled: true,
+		AlertLoss:    5.0,
+		AlertLatency: "0s",
+		AlertRounds:  3,
+		IPFamily:     "auto",
 	}
 }
 

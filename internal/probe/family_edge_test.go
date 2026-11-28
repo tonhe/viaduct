@@ -18,10 +18,11 @@ import (
 // options, checksum field zeroed.
 //
 // Computed by hand via RFC 1071 pseudo-header construction:
-//   pseudo: src(4) + dst(4) + [0x00,0x06] + tcpLen(2) = 12 bytes
-//   TCP:    sport(2) + dport(2) + seq(4) + ack(4) + off/flags(2) + win(2) + cksum(2) + urg(2) = 20 bytes
-//   Python verification: checksum_rfc1071(psh+tcp) == 0xb95d
-//   Plugging 0xb95d back into the cksum field and re-running == 0x0000. ✓
+//
+//	pseudo: src(4) + dst(4) + [0x00,0x06] + tcpLen(2) = 12 bytes
+//	TCP:    sport(2) + dport(2) + seq(4) + ack(4) + off/flags(2) + win(2) + cksum(2) + urg(2) = 20 bytes
+//	Python verification: checksum_rfc1071(psh+tcp) == 0xb95d
+//	Plugging 0xb95d back into the cksum field and re-running == 0x0000. ✓
 const tcpChecksumV4_SYN_192_0_2 uint16 = 0xb95d
 
 // tcpChecksumV6_SYN_2001_db8 is the expected checksum for a canonical TCP SYN
@@ -33,10 +34,11 @@ const tcpChecksumV4_SYN_192_0_2 uint16 = 0xb95d
 const tcpChecksumV6_SYN_2001_db8 uint16 = 0xe150
 
 // canonicalTCPSYN returns a 20-byte TCP SYN header with:
-//   src port = 54321 (0xd431), dst port = 80 (0x0050)
-//   seq = 0xdeadbeef, ack = 0
-//   data offset = 5, SYN flag (0x02), window = 65535
-//   checksum = 0 (caller fills it)
+//
+//	src port = 54321 (0xd431), dst port = 80 (0x0050)
+//	seq = 0xdeadbeef, ack = 0
+//	data offset = 5, SYN flag (0x02), window = 65535
+//	checksum = 0 (caller fills it)
 func canonicalTCPSYN() []byte {
 	return []byte{
 		0xd4, 0x31, // src port 54321
@@ -252,13 +254,13 @@ func TestParseInnerHeader_IPv6_StackedExtHeaders_HopRoutingUDP(t *testing.T) {
 	// Hop-by-Hop (0) → Routing (43) → UDP (17)
 	// Each extension header: [next][len][6 bytes of padding] = 8 bytes (len=0 → 8 bytes)
 	hopHdr := []byte{
-		43,         // next = Routing
-		0,          // hdr ext len = 0 → total 8 bytes
+		43,               // next = Routing
+		0,                // hdr ext len = 0 → total 8 bytes
 		0, 0, 0, 0, 0, 0, // padding
 	}
 	routingHdr := []byte{
-		17,         // next = UDP
-		0,          // hdr ext len = 0 → total 8 bytes
+		17,               // next = UDP
+		0,                // hdr ext len = 0 → total 8 bytes
 		0, 0, 0, 0, 0, 0, // padding
 	}
 	udpPayload := []byte{
@@ -301,8 +303,8 @@ func TestParseInnerHeader_IPv6_TruncatedExtHeader(t *testing.T) {
 	//   After jumping: off = 40+8 = 48. Now only 1 byte follows (p[48]).
 	//   Loop condition: ipv6ExtHeaders[43]=true. off+2=50 > len=49 → error.
 	hopHdr := []byte{
-		43,             // next = Routing (an ext header)
-		0,              // hdr ext len = 0 → 8 bytes total
+		43,               // next = Routing (an ext header)
+		0,                // hdr ext len = 0 → 8 bytes total
 		0, 0, 0, 0, 0, 0, // 6 bytes padding
 	}
 	// Routing header stub: only 1 byte present instead of the required 2 for "off+2"
@@ -374,8 +376,8 @@ func TestParseInnerHeader_IPv6_NoTransportPorts(t *testing.T) {
 
 func TestICMPTypeNum_AllBranches(t *testing.T) {
 	// Covers the previously-uncovered ICMPTypeNum function (0% coverage).
-	import_ipv4 := EchoReplyType(4)   // ipv4.ICMPType
-	import_ipv6 := EchoReplyType(6)   // ipv6.ICMPType
+	import_ipv4 := EchoReplyType(4) // ipv4.ICMPType
+	import_ipv6 := EchoReplyType(6) // ipv6.ICMPType
 
 	got4 := ICMPTypeNum(import_ipv4)
 	if got4 != 0 { // ipv4.ICMPTypeEchoReply = 0
@@ -447,7 +449,7 @@ func TestTransportOffset_V6_StackedExtHeaders(t *testing.T) {
 	// base (40) + hop (8) + routing (8) = transport at 56
 	pkt := make([]byte, 60)
 	pkt[0] = 0x60
-	pkt[6] = 0   // next = Hop-by-Hop
+	pkt[6] = 0 // next = Hop-by-Hop
 	// Hop-by-Hop ext header at offset 40
 	pkt[40] = 43 // next = Routing
 	pkt[41] = 0  // len = 0 → 8 bytes
@@ -467,7 +469,7 @@ func TestTransportOffset_V6_FragmentHeader(t *testing.T) {
 	// base (40) + frag (8) = transport at 48
 	pkt := make([]byte, 52)
 	pkt[0] = 0x60
-	pkt[6] = 44 // next = Fragment
+	pkt[6] = 44  // next = Fragment
 	pkt[40] = 17 // next within Fragment header = UDP
 	// Fragment header uses fixed 8-byte length regardless of p[41].
 

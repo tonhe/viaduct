@@ -564,8 +564,8 @@ func TestEchoSendFailureLeavesNoProbeRecord(t *testing.T) {
 // exercise the send-failure cleanup path in sendEchoes.
 type errSender struct{}
 
-func (e *errSender) SetTTL(_ int) error                          { return nil }
-func (e *errSender) WriteTo(_ []byte, _ net.Addr) (int, error)  { return 0, net.ErrClosed }
+func (e *errSender) SetTTL(_ int) error                        { return nil }
+func (e *errSender) WriteTo(_ []byte, _ net.Addr) (int, error) { return 0, net.ErrClosed }
 
 // TestEchoInvariant1_NoHopTableImport is the structural spec check: the
 // probe package must not import the hop package, so seq→pair resolution

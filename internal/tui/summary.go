@@ -220,4 +220,3 @@ func (m Model) renderFocusedError(s *TargetSession, availableRows int) string {
 	}
 	return b.String()
 }
-

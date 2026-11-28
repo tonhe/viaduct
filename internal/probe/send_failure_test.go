@@ -18,7 +18,7 @@ import (
 // ttlErrSender is a probeSender whose SetTTL always fails.
 type ttlErrSender struct{}
 
-func (ttlErrSender) SetTTL(int) error                        { return errors.New("set ttl error injected") }
+func (ttlErrSender) SetTTL(int) error                          { return errors.New("set ttl error injected") }
 func (ttlErrSender) WriteTo(b []byte, _ net.Addr) (int, error) { return len(b), nil }
 
 func TestRun_FailedSendLeavesNoProbeRecord(t *testing.T) {

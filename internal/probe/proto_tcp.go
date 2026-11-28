@@ -20,7 +20,7 @@ func NewTCPProtocol(dstPort int) *TCPProtocol {
 	return &TCPProtocol{DstPort: dstPort}
 }
 
-func (p *TCPProtocol) Name() string           { return "tcp" }
+func (p *TCPProtocol) Name() string            { return "tcp" }
 func (p *TCPProtocol) SupportsMultipath() bool { return true }
 
 // tcpKeySeq is the probe-key form of a TCP sequence number.

@@ -13,7 +13,7 @@ import (
 type settingsState int
 
 const (
-	settingsMain           settingsState = iota
+	settingsMain settingsState = iota
 	settingsTheme
 	settingsProbe
 	settingsDisplay
@@ -28,8 +28,8 @@ type SettingsModel struct {
 	config        *config.Config // working copy being edited
 	savedConfig   *config.Config // reference to the persisted config
 	width, height int
-	previousTheme theme.Theme    // for Esc-revert in theme picker
-	themeIndex    int            // current position in theme list
+	previousTheme theme.Theme // for Esc-revert in theme picker
+	themeIndex    int         // current position in theme list
 
 	// Sub-view state
 	probeCursor   int
@@ -37,7 +37,7 @@ type SettingsModel struct {
 	alertCursor   int
 
 	// Text input state for editable fields
-	focusedInput int    // -1 = none focused
+	focusedInput int // -1 = none focused
 	inputBuffer  string
 
 	// Confirm-discard dialog
@@ -67,15 +67,15 @@ func NewSettings(cfg *config.Config, w, h int) SettingsModel {
 		themeIdx = 0
 	}
 	return SettingsModel{
-		state:        settingsMain,
-		cursor:       0,
-		config:       &copied,
-		savedConfig:  cfg,
-		width:        w,
-		height:       h,
+		state:         settingsMain,
+		cursor:        0,
+		config:        &copied,
+		savedConfig:   cfg,
+		width:         w,
+		height:        h,
 		previousTheme: theme.Current,
-		themeIndex:   themeIdx,
-		focusedInput: -1,
+		themeIndex:    themeIdx,
+		focusedInput:  -1,
 	}
 }
 
@@ -377,9 +377,9 @@ func (s SettingsModel) viewMain() string {
 	}
 
 	type menuItem struct {
-		label  string
-		hint   string
-		sep    bool // separator before this item
+		label string
+		hint  string
+		sep   bool // separator before this item
 	}
 	items := []menuItem{
 		{label: "Theme", hint: currentThemeName},
@@ -520,4 +520,3 @@ func (s SettingsModel) viewTheme() string {
 
 	return s.placeOverlay(box)
 }
-
