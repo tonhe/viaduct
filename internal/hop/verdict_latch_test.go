@@ -173,10 +173,14 @@ func TestHopLoss_RateLimitedHopKeepsItsFigureBelow20Samples(t *testing.T) {
 	}
 }
 
-// The verdict is held from the moment the hop has one, also when it is lost
-// again before the round closes: the silent node's 20th echo gives the hop 20
-// samples, and a new node's first answer in the same round takes them away.
-func TestHopLoss_VerdictReachedAndLostInOneRoundIsKept(t *testing.T) {
+// Echo totals are those of closed rounds (viaduct#266), so a verdict that
+// would exist only inside an open round is never taken. Here the silent
+// node's 20th echo and a new node's first answer fall in the same round: the
+// hop had 20 samples only between that echo being sent and the answer. At
+// the round's end the silent node is left out and the totals are the new
+// node's one echo, so the hop has had no verdict and its loss stays
+// provisional. Before viaduct#266 the verdict of that moment was held.
+func TestHopLoss_VerdictOnlyInsideAnOpenRoundIsNotTaken(t *testing.T) {
 	h := NewHop(6)
 	for round := 0; round < 19; round++ {
 		latchRound(h, latchNodeB)
@@ -185,9 +189,32 @@ func TestHopLoss_VerdictReachedAndLostInOneRoundIsKept(t *testing.T) {
 		t.Fatalf("fixture: kind = %v, want LossProvisional with 19 echo samples", kind)
 	}
 	latchRound(h, latchNodeA, latchNodeA)
-	assertNotProvisional(t, h, "after the round")
+	if s, r := h.VerdictEchoTotals(); s != 1 || r != 1 {
+		t.Errorf("VerdictEchoTotals = %d, %d; want 1, 1: the new node's echo, the silent node left out", s, r)
+	}
+	if h.VerdictHeld() || h.RateLimitState() != RateLimitUndetermined {
+		t.Errorf("VerdictHeld = %v, RateLimitState = %v; want no verdict: no closed round had 20 samples", h.VerdictHeld(), h.RateLimitState())
+	}
+	if loss, kind := h.Loss(); kind != LossProvisional || !approx(loss, 6.0/7.0*100) {
+		t.Errorf("Loss = %.2f, %v; want 85.71, LossProvisional", loss, kind)
+	}
+}
+
+// The same hop with the silent node's 20th echo in a round of its own: that
+// round closes with 20 samples, the verdict is taken, and the new node's
+// first answer in the next round does not take it away.
+func TestHopLoss_VerdictOfAClosedRoundIsKept(t *testing.T) {
+	h := NewHop(6)
+	for round := 0; round < 20; round++ {
+		latchRound(h, latchNodeB)
+	}
+	if _, kind := h.Loss(); kind != LossMeasured {
+		t.Fatalf("fixture: kind = %v, want LossMeasured with 20 echo samples", kind)
+	}
+	latchRound(h, latchNodeA, latchNodeA)
+	assertNotProvisional(t, h, "after the new node's first answer")
 	if loss, kind := h.Loss(); kind != LossMeasured || !approx(loss, 6.0/7.0*100) {
-		t.Errorf("Loss = %.2f, %v; want 85.71, LossMeasured", loss, kind)
+		t.Errorf("Loss = %.2f, %v; want 85.71, LossMeasured (held)", loss, kind)
 	}
 }
 

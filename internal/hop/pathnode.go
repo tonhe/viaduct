@@ -91,6 +91,13 @@ type PathNode struct {
 	// hop's echo totals for it. See echoTotals and joinEchoTotals.
 	echoIgnored int
 
+	// closedEcho and closedEchoIgnored are icmpEcho and echoIgnored as of the
+	// last closed round (closeEchoRound). Loss, the rate-limit verdict and
+	// the export read these, so an echo whose reply may still be on the way
+	// is never counted as lost (viaduct#266).
+	closedEcho        ProbeStats
+	closedEchoIgnored int
+
 	flowIDs   map[int]struct{}
 	stability [stabilityWindowSize]bool
 	stabIdx   int
@@ -459,11 +466,32 @@ func (pn *PathNode) PrimaryStats() ProbeStats {
 	return pn.primary
 }
 
-// EchoStats returns a snapshot of the ICMP echo per-probe stats.
+// EchoStats returns a snapshot of the ICMP echo per-probe stats as they
+// stand: the echoes sent so far, the open round's included, and the answers
+// received. Loss and the rate-limit verdict use ClosedEchoStats.
 func (pn *PathNode) EchoStats() ProbeStats {
 	pn.mu.Lock()
 	defer pn.mu.Unlock()
 	return pn.icmpEcho
+}
+
+// ClosedEchoStats returns the ICMP echo per-probe stats as of the last
+// closed round: echoes sent in the round still open, and their answers, are
+// not in it. The hop's echo totals, its loss and rate-limit verdict, and the
+// export's per-node echo counts are made from it.
+func (pn *PathNode) ClosedEchoStats() ProbeStats {
+	pn.mu.Lock()
+	defer pn.mu.Unlock()
+	return pn.closedEcho
+}
+
+// closeEchoRound takes the node's echo counts as of the round being closed
+// (ClosedEchoStats). The owning hop calls it at every round end.
+func (pn *PathNode) closeEchoRound() {
+	pn.mu.Lock()
+	defer pn.mu.Unlock()
+	pn.closedEcho = pn.icmpEcho
+	pn.closedEchoIgnored = pn.echoIgnored
 }
 
 // echoSilentAfter is the number of echoes a node may leave unanswered from
@@ -471,18 +499,20 @@ func (pn *PathNode) EchoStats() ProbeStats {
 const echoSilentAfter = 20
 
 // echoTotals returns the echoes sent to and answered by this node that count
-// toward its hop's echo totals (Hop.RateLimitState, Hop.Loss). A node that
-// has answered none of its first echoSilentAfter echoes ignores ping: its
-// unanswered echoes are its own filter and say nothing about the path, so it
-// contributes nothing. If it answers later, it counts from that answer on
-// (joinEchoTotals). EchoStats keeps the raw counters.
+// toward its hop's echo totals (Hop.RateLimitState, Hop.Loss), as of the last
+// closed round. A node that has answered none of its first echoSilentAfter
+// echoes ignores ping: its unanswered echoes are its own filter and say
+// nothing about the path, so it contributes nothing. If it answers later, it
+// counts from that answer on (joinEchoTotals). ClosedEchoStats keeps the raw
+// counters.
 func (pn *PathNode) echoTotals() (sent, received int) {
 	pn.mu.Lock()
 	defer pn.mu.Unlock()
-	if pn.icmpEcho.Received == 0 && pn.icmpEcho.Sent >= echoSilentAfter {
+	e := pn.closedEcho
+	if e.Received == 0 && e.Sent >= echoSilentAfter {
 		return 0, 0
 	}
-	sent, received = pn.icmpEcho.Sent-pn.echoIgnored, pn.icmpEcho.Received
+	sent, received = e.Sent-pn.closedEchoIgnored, e.Received
 	if sent < received {
 		// More answers than echoes counted: some of the echoes taken as
 		// ignored were answered late. Every answer counts with its echo.
@@ -658,6 +688,8 @@ func (pn *PathNode) Reset() {
 	pn.primary = ProbeStats{}
 	pn.icmpEcho = ProbeStats{}
 	pn.echoIgnored = 0
+	pn.closedEcho = ProbeStats{}
+	pn.closedEchoIgnored = 0
 	pn.flowIDs = make(map[int]struct{})
 	pn.stability = [stabilityWindowSize]bool{}
 	pn.stabIdx = 0

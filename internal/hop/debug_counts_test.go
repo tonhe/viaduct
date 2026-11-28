@@ -77,6 +77,8 @@ func TestHop_EchoCounts(t *testing.T) {
 		}
 		h.AddSample(answering, time.Millisecond, 0, KindEcho)
 	}
+	// Echo counts are those of closed rounds (viaduct#266): close one.
+	h.MarkRoundEnd()
 	s, r, cs, cr := h.EchoCounts()
 	if s != 50 || r != 25 {
 		t.Errorf("raw echo counts = %d sent, %d received; want 50, 25", s, r)

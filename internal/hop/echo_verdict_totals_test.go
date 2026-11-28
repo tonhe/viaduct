@@ -130,10 +130,13 @@ func TestHop_VerdictEchoTotalsAndEchoIgnored(t *testing.T) {
 			if _, _, cs, _ := h.EchoCounts(); cs >= 20 {
 				t.Fatalf("fixture: round %d: counted echoes = %d, want fewer than 20", i, cs)
 			}
-			// The verdict is the held one. It was last taken just before A's
-			// first answer: B's 26 unanswered echoes and A's one.
-			if s, r := h.VerdictEchoTotals(); s != 27 || r != 0 {
-				t.Errorf("round %d: VerdictEchoTotals = %d, %d; want the held 27, 0", i, s, r)
+			// The verdict is the held one. It was last taken when the round
+			// before A appeared closed: B's 25 unanswered echoes. The echoes
+			// of the round in which A first answered were still open then,
+			// and are not counted as lost (viaduct#266); before that fix the
+			// hold was taken just before A's answer and was 27, 0.
+			if s, r := h.VerdictEchoTotals(); s != 25 || r != 0 {
+				t.Errorf("round %d: VerdictEchoTotals = %d, %d; want the held 25, 0", i, s, r)
 			}
 		}
 		round()

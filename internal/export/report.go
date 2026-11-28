@@ -228,7 +228,7 @@ func BuildReport(version string, target string, targetIP net.IP,
 				Stability: node.StabilityPercent(),
 				Trend:     node.Trend(),
 			}
-			icmpTTL, primary, echo := node.ICMPTTLStats(), node.PrimaryStats(), node.EchoStats()
+			icmpTTL, primary, echo := node.ICMPTTLStats(), node.PrimaryStats(), node.ClosedEchoStats()
 			en.Probes = NodeProbes{
 				ICMPTTL: ProbeCount{Sent: icmpTTL.ProbesSent, Received: icmpTTL.Received},
 				Primary: ProbeCount{Sent: primary.ProbesSent, Received: primary.Received},

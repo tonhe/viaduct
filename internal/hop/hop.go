@@ -196,8 +196,8 @@ func (h *Hop) RoundOpen() bool {
 }
 
 // MarkRoundEnd closes a probe round: probes sent so far and replies received
-// so far become the figures loss is computed from, then stability tracking
-// advances for all nodes. A round in which nothing was sent to this hop
+// so far, TTL-limited and echo alike, become the figures loss is computed
+// from, then stability tracking advances for all nodes. A round in which nothing was sent to this hop
 // (the tracer was paused, no send to it succeeded, or the hop lies beyond the
 // destination) updates the figures but is not a round for the nodes: it adds
 // no probes, sparkline cell or stability slot.
@@ -205,10 +205,17 @@ func (h *Hop) MarkRoundEnd() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.draining = false
+	// The verdict as it stands is held before the echo totals change: the
+	// round's echoes can take a node out of them, or put one in with fewer
+	// echoes than it had (see holdVerdictLocked).
+	h.holdVerdictLocked()
 	h.closedSent = h.probesSent
 	h.closedRecvd = h.probesRecvd
 	h.closedICMPSent = h.icmpSent
 	h.closedICMPRecvd = h.icmpRecvd
+	for _, n := range h.Nodes {
+		n.closeEchoRound()
+	}
 	if h.roundsSent == h.closedRounds {
 		return
 	}
@@ -425,7 +432,7 @@ func (h *Hop) targetBasisLocked() (b verdictBasis, ok bool) {
 			continue
 		}
 		ok = true
-		e := n.EchoStats()
+		e := n.ClosedEchoStats()
 		b.echoSent += e.Sent
 		b.echoRecvd += e.Received
 		icmp = icmp || n.ICMPTTLStats().Received > 0
@@ -463,8 +470,8 @@ func (h *Hop) setDestination(dest bool) {
 // fall back below that number: a node that ignores ping drops out of them
 // when it has ignored echoSilentAfter echoes, or when another node of the hop
 // first answers one. The record is then what the hop shows until the new
-// totals are enough. It is taken when a round closes and before every echo
-// answer, the event that changes the totals. Callers hold the write lock.
+// totals are enough. The totals change only when a round closes, so it is
+// taken there, before and after they do. Callers hold the write lock.
 //
 // The record is kept for both ways a hop can be judged (see basisLocked), so
 // a hop that gains or loses the destination has its own last verdict to hold.
@@ -543,11 +550,11 @@ func (h *Hop) VerdictProbeCounts() (sent, received int) {
 }
 
 // beforeEchoAnswerLocked runs before an echo answer from node is recorded.
-// It holds the verdict as it stands, because the answer can take echoes out
-// of the totals, and tells a node that was being left out (another node of
-// the hop answers echo) that it now joins them.
+// It tells a node that was being left out (another node of the hop has
+// answered echo) that it now joins the echo totals. Which node answered first
+// is the order the answers arrive in, so this reads the live counts; the
+// totals themselves take the change when the round closes.
 func (h *Hop) beforeEchoAnswerLocked(node *PathNode) {
-	h.holdVerdictLocked()
 	for _, n := range h.Nodes {
 		if n != node && n.EchoStats().Received > 0 {
 			node.joinEchoTotals()
@@ -566,14 +573,14 @@ func echoLossPercent(sent, received int) float64 {
 }
 
 // echoTotalsLocked sums the echo probes sent to, and answered by, this hop's
-// nodes. When at least one node answers echo, a node that ignores ping is left
+// nodes, as of the last closed round. When at least one node answers echo, a node that ignores ping is left
 // out (PathNode.echoTotals): the answering nodes measure the path and the
 // silent one only its own filter. When no node has answered an echo there is
 // nothing to set the silence against, and every echo counts as lost.
 func (h *Hop) echoTotalsLocked() (sent, received int) {
 	answered := false
 	for _, n := range h.Nodes {
-		s := n.EchoStats()
+		s := n.ClosedEchoStats()
 		sent += s.Sent
 		received += s.Received
 		answered = answered || s.Received > 0
@@ -694,7 +701,7 @@ func (h *Hop) ProbeCountsByType() (icmpSent, icmpRecvd, primarySent, primaryRecv
 }
 
 // EchoCounts returns the direct echoes sent to this hop's nodes and the
-// answers received, and the part of both that counts toward the hop's
+// answers received, as of the last closed round, and the part of both that counts toward the hop's
 // rate-limit verdict and echo loss: a node that ignores ping is left out of
 // the counted totals (see echoTotalsLocked), and on the destination's hop
 // only the target's echoes count (see basisLocked).
@@ -702,7 +709,7 @@ func (h *Hop) EchoCounts() (sent, received, countedSent, countedReceived int) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	for _, n := range h.Nodes {
-		s := n.EchoStats()
+		s := n.ClosedEchoStats()
 		sent += s.Sent
 		received += s.Received
 	}
@@ -729,7 +736,8 @@ func (h *Hop) VerdictEchoTotals() (sent, received int) {
 // echoes while another node of the hop answers echo. A node that starts
 // answering is no longer left out; the echoes it ignored before stay out of
 // the totals. On the destination's hop no node is: the target's echoes are
-// all counted, and the other nodes' echoes are not the target's.
+// all counted, and the other nodes' echoes are not the target's. Like the
+// totals, it is judged on the counts of the last closed round.
 func (h *Hop) EchoIgnored(ip net.IP) bool {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -738,7 +746,7 @@ func (h *Hop) EchoIgnored(ip net.IP) bool {
 	}
 	ignores, othersAnswer := false, false
 	for _, n := range h.Nodes {
-		s := n.EchoStats()
+		s := n.ClosedEchoStats()
 		if n.IP.Equal(ip) {
 			ignores = s.Received == 0 && s.Sent >= echoSilentAfter
 		} else if s.Received > 0 {
@@ -805,12 +813,12 @@ func (h *Hop) LossSnapshot() LossSnapshot {
 		if n.IP == nil {
 			continue
 		}
-		s := n.EchoStats()
+		s := n.ClosedEchoStats()
 		if s.Received != 0 || s.Sent < echoSilentAfter {
 			continue
 		}
 		for j, o := range h.Nodes {
-			if i != j && o.EchoStats().Received > 0 {
+			if i != j && o.ClosedEchoStats().Received > 0 {
 				snap.EchoIgnoredIPs[n.IP.String()] = true
 				break
 			}

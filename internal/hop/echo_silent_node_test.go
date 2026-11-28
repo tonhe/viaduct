@@ -232,6 +232,7 @@ func TestPathNode_EchoTotals(t *testing.T) {
 				}
 				pn.AddSample(time.Millisecond, 0, KindEcho)
 			}
+			pn.closeEchoRound() // the totals are those of closed rounds (viaduct#266)
 			sent, received := pn.echoTotals()
 			if sent != tc.wantSent || received != tc.wantReceived {
 				t.Errorf("echoTotals = %d, %d; want %d, %d", sent, received, tc.wantSent, tc.wantReceived)
@@ -256,6 +257,7 @@ func TestPathNode_EchoTotalsCountLateAnswers(t *testing.T) {
 		pn.joinEchoTotals() // left out: another node of the hop answers echo
 		pn.AddSample(time.Millisecond, 0, KindEcho)
 	}
+	pn.closeEchoRound() // the totals are those of closed rounds (viaduct#266)
 	if sent, received := pn.echoTotals(); sent != 40 || received != 40 {
 		t.Errorf("echoTotals = %d, %d; want 40, 40", sent, received)
 	}
@@ -274,6 +276,7 @@ func TestPathNode_ResetForgetsEchoSilence(t *testing.T) {
 		pn.MarkEchoSent()
 		pn.AddSample(time.Millisecond, 0, KindEcho)
 	}
+	pn.closeEchoRound() // the totals are those of closed rounds (viaduct#266)
 	if sent, received := pn.echoTotals(); sent != 4 || received != 4 {
 		t.Errorf("after Reset echoTotals = %d, %d; want 4, 4", sent, received)
 	}

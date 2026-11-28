@@ -13,7 +13,8 @@ import (
 
 // paneLossHop builds a one-node hop from closed rounds of 10 probes each.
 // lost of the probes in all go unanswered. echoSent echoes are sent to the
-// node and echoAnswered of them answered.
+// node and echoAnswered of them answered, then a round is closed: echoes
+// count from the round they were sent in once it closes (viaduct#266).
 func paneLossHop(t *testing.T, rounds, lost, echoSent, echoAnswered int) *hop.Hop {
 	t.Helper()
 	ip := net.ParseIP("192.0.2.7")
@@ -34,6 +35,7 @@ func paneLossHop(t *testing.T, rounds, lost, echoSent, echoAnswered int) *hop.Ho
 			h.AddSample(ip, time.Millisecond, 0, hop.KindEcho)
 		}
 	}
+	h.MarkRoundEnd() // nothing was sent to the hop: no round is added
 	return h
 }
 
