@@ -11,7 +11,7 @@ import (
 type AlertState int
 
 const (
-	AlertHealthy  AlertState = iota
+	AlertHealthy AlertState = iota
 	AlertDegraded
 )
 

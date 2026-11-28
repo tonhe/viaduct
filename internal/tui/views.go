@@ -4,7 +4,7 @@ package tui
 type ViewMode int
 
 const (
-	ViewDefault     ViewMode = iota
+	ViewDefault ViewMode = iota
 	ViewHealth
 	ViewLatency
 	ViewVariability

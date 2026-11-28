@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strconv"
 
-	colorful "github.com/lucasb-eyer/go-colorful"
 	"github.com/charmbracelet/lipgloss"
+	colorful "github.com/lucasb-eyer/go-colorful"
 )
 
 // Theme holds a Base16 color palette plus metadata.
@@ -104,13 +104,13 @@ func (t Theme) SparkGradient() [8]lipgloss.Color {
 	if t.Light {
 		// Slightly darker/more saturated for light backgrounds
 		ok = colorful.Hsl(140, 0.70, 0.40)      // rich green
-		boundary = colorful.Hsl(45, 0.85, 0.45)  // warm gold
-		errEnd = colorful.Hsl(5, 0.80, 0.45)     // clear red
+		boundary = colorful.Hsl(45, 0.85, 0.45) // warm gold
+		errEnd = colorful.Hsl(5, 0.80, 0.45)    // clear red
 	} else {
 		// Vivid for dark backgrounds
-		ok = colorful.Hsl(140, 0.75, 0.55)       // bright green
-		boundary = colorful.Hsl(45, 0.90, 0.55)  // bright gold
-		errEnd = colorful.Hsl(5, 0.85, 0.50)     // bright red
+		ok = colorful.Hsl(140, 0.75, 0.55)      // bright green
+		boundary = colorful.Hsl(45, 0.90, 0.55) // bright gold
+		errEnd = colorful.Hsl(5, 0.85, 0.50)    // bright red
 	}
 
 	var stops [8]lipgloss.Color
@@ -161,4 +161,3 @@ func clamp01(v float64) float64 {
 	}
 	return v
 }
-

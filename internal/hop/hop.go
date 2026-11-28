@@ -13,8 +13,8 @@ import (
 // Hop holds the state for a single TTL hop.
 // It contains one or more PathNodes, each representing a distinct IP seen at this TTL.
 type Hop struct {
-	TTL       int
-	Nodes     []*PathNode
+	TTL        int
+	Nodes      []*PathNode
 	roundsSent int // rounds in which the tracer probed this TTL (includes the open round)
 
 	// Per-probe loss accounting. The running counters move as probes go out

@@ -44,10 +44,10 @@ func TestUDPProtocol_BuildProbe_IPv6HasValidChecksum(t *testing.T) {
 	p := NewUDPProtocol(33434)
 
 	for _, tc := range []struct {
-		name          string
-		flow, ttl     int
-		payload       int
-		basePort      int
+		name      string
+		flow, ttl int
+		payload   int
+		basePort  int
 	}{
 		{"even payload", 0, 1, 64, 44000},
 		{"odd payload", 3, 7, 33, 44000},

@@ -49,13 +49,13 @@ type PathNode struct {
 	IP       net.IP
 	Hostname string
 
-	received int
-	minRTT   time.Duration
-	maxRTT   time.Duration
-	lastRTT  time.Duration
-	totalRTT time.Duration
-	mean      float64 // running mean in ms (Welford's)
-	m2        float64 // running sum of squared differences in ms² (Welford's)
+	received    int
+	minRTT      time.Duration
+	maxRTT      time.Duration
+	lastRTT     time.Duration
+	totalRTT    time.Duration
+	mean        float64       // running mean in ms (Welford's)
+	m2          float64       // running sum of squared differences in ms² (Welford's)
 	sumLogRTT   float64       // running sum of ln(rtt_ms) for geometric mean
 	hasPrevRTT  bool          // whether prevRTT is valid
 	prevRTT     time.Duration // previous probe's RTT

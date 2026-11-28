@@ -290,4 +290,3 @@ func TestSendState_EchoSocketStallIsItsOwn(t *testing.T) {
 		})
 	}
 }
-

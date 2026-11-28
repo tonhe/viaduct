@@ -148,9 +148,9 @@ func (f *fakeICMPConn) SetReadDeadline(t time.Time) error {
 // for ICMP error messages in tests.
 func buildIPv4Header(proto int, src, dst net.IP) []byte {
 	hdr := make([]byte, 20)
-	hdr[0] = 0x45              // version=4, IHL=5
-	hdr[8] = 64                // TTL
-	hdr[9] = byte(proto)       // protocol
+	hdr[0] = 0x45               // version=4, IHL=5
+	hdr[8] = 64                 // TTL
+	hdr[9] = byte(proto)        // protocol
 	copy(hdr[12:16], src.To4()) // source
 	copy(hdr[16:20], dst.To4()) // dest
 	return hdr
@@ -234,8 +234,8 @@ func TestListen_TimeExceeded(t *testing.T) {
 	key := probeKey{SrcPort: id, DstPort: seq, Seq: 0}
 	tr.pm.add(key, 3, 0, time.Now(), ProbeICMPTTL)
 
-	src := net.ParseIP("192.0.2.1")   // source of original probe
-	dst := net.ParseIP("192.0.2.1")   // destination of original probe
+	src := net.ParseIP("192.0.2.1") // source of original probe
+	dst := net.ParseIP("192.0.2.1") // destination of original probe
 	inner := buildICMPInnerHeader(src, dst, id, seq)
 	pkt := marshalTimeExceeded(inner)
 
@@ -280,8 +280,8 @@ func TestListen_DstUnreachable_PortUnreachable(t *testing.T) {
 	cfg.TargetIP = target
 	tr := NewTracer(target, cfg)
 
-	srcPort := cfg.BasePort    // 44000
-	dstPort := 33434 + 5      // TTL=5 path
+	srcPort := cfg.BasePort // 44000
+	dstPort := 33434 + 5    // TTL=5 path
 	key := probeKey{SrcPort: srcPort, DstPort: dstPort, Seq: 0}
 	tr.pm.add(key, 5, 0, time.Now(), ProbeUDPTTL)
 

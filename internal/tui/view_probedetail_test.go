@@ -81,7 +81,6 @@ func withProbeDetailHops() testOpt {
 	}
 }
 
-
 // ---------------------------------------------------------------------------
 // TestProbeDetailRender
 // ---------------------------------------------------------------------------
@@ -253,4 +252,3 @@ func TestE2E_DKeyCycleProbeDetail(t *testing.T) {
 		t.Errorf("viewMode after 5 d-presses = %v, want ViewDefault", m.viewMode)
 	}
 }
-

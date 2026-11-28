@@ -53,7 +53,7 @@ func NewUDPProtocol(baseDstPort int) *UDPProtocol {
 	return &UDPProtocol{BaseDstPort: baseDstPort}
 }
 
-func (p *UDPProtocol) Name() string           { return "udp" }
+func (p *UDPProtocol) Name() string            { return "udp" }
 func (p *UDPProtocol) SupportsMultipath() bool { return true }
 
 // BuildProbe creates a UDP packet and a matching probe key.
@@ -111,8 +111,9 @@ func (p *UDPProtocol) IdentifyResponse(innerHeader []byte) (*probeKey, error) {
 
 // IsDestReachedICMP returns true if the ICMP type/code indicates the destination
 // was reached. For UDP probes, Port Unreachable means success:
-//   IPv4: ICMP Type 3 (Destination Unreachable), Code 3 (Port Unreachable)
-//   IPv6: ICMPv6 Type 1 (Destination Unreachable), Code 4 (Port Unreachable)
+//
+//	IPv4: ICMP Type 3 (Destination Unreachable), Code 3 (Port Unreachable)
+//	IPv6: ICMPv6 Type 1 (Destination Unreachable), Code 4 (Port Unreachable)
 func (p *UDPProtocol) IsDestReachedICMP(icmpType, icmpCode int) bool {
 	if icmpType == 3 && icmpCode == 3 {
 		return true
