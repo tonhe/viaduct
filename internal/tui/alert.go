@@ -50,10 +50,7 @@ func (e *AlertEngine) Update(destLoss float64, destLatency time.Duration) bool {
 	}
 	e.lastLoss = destLoss
 
-	bad := false
-	if e.lossThreshold > 0 && destLoss > e.lossThreshold {
-		bad = true
-	}
+	bad := e.lossThreshold > 0 && destLoss > e.lossThreshold
 	if e.latencyThreshold > 0 && destLatency > e.latencyThreshold {
 		bad = true
 	}

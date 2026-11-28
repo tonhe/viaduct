@@ -18,9 +18,7 @@ func TestWelfordZeroSamples(t *testing.T) {
 	if math.IsNaN(stdev) || stdev != 0 {
 		t.Fatalf("expected StDev==0 for zero samples, got %f", stdev)
 	}
-	if math.IsNaN(float64(pn.AvgRTT())) {
-		t.Fatal("AvgRTT should not be NaN for zero samples")
-	}
+	// AvgRTT is a time.Duration, an integer, so it cannot be NaN.
 	if pn.AvgRTT() != 0 {
 		t.Fatalf("expected AvgRTT==0, got %v", pn.AvgRTT())
 	}
@@ -115,9 +113,8 @@ func TestGeoMeanVerySmallValues(t *testing.T) {
 	if gm <= 0 {
 		t.Fatalf("expected positive GeoMean for sub-ms values, got %v", gm)
 	}
-	if math.IsNaN(float64(gm)) || math.IsInf(float64(gm), 0) {
-		t.Fatalf("GeoMean must not be NaN or Inf for tiny values, got %v", gm)
-	}
+	// GeoMean is a time.Duration, an integer, so it cannot be NaN or Inf:
+	// the check above is the one that can fail.
 }
 
 // ---------------------------------------------------------------------------

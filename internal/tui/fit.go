@@ -312,7 +312,7 @@ func (m Model) statusLine(p statusParts) string {
 		glue = " "
 	}
 	segs := []barSegment{
-		{text: p.trace},
+		{text: p.trace, drop: dropNever},
 		{text: p.elapsed, drop: dropElapsed},
 		{text: p.dns, drop: dropDNS},
 		{text: p.flows, drop: dropFlows},
@@ -322,7 +322,7 @@ func (m Model) statusLine(p statusParts) string {
 		segs = append(segs, barSegment{text: k.text, drop: k.drop, group: keyGroup, glue: glue})
 	}
 	segs = append(segs,
-		barSegment{text: "q:quit", group: keyGroup, glue: glue},
+		barSegment{text: "q:quit", drop: dropNever, group: keyGroup, glue: glue},
 		barSegment{text: p.scroll, drop: dropScrollState, group: keyGroup, glue: " "},
 		barSegment{text: p.footer, drop: dropFooter},
 	)

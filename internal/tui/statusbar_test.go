@@ -359,7 +359,7 @@ func TestStatusBar_FlowsGoAfterDNSAndBeforeElapsed(t *testing.T) {
 			elapsedAt = w
 		}
 	}
-	if !(dnsAt > flowsAt && flowsAt > elapsedAt && elapsedAt > 0) {
+	if dnsAt <= flowsAt || flowsAt <= elapsedAt || elapsedAt <= 0 {
 		t.Errorf("dropped at widths DNS %d, flows %d, elapsed %d; want DNS first, then flows, then elapsed", dnsAt, flowsAt, elapsedAt)
 	}
 }

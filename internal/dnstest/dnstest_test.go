@@ -128,13 +128,13 @@ func TestServer_ReplyCodes(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			reply := query(t, s, tc.question, tc.typ)
-			if reply.Header.RCode != tc.wantRCode {
-				t.Errorf("response code = %v, want %v", reply.Header.RCode, tc.wantRCode)
+			if reply.RCode != tc.wantRCode {
+				t.Errorf("response code = %v, want %v", reply.RCode, tc.wantRCode)
 			}
 			if len(reply.Answers) != tc.wantAnswers {
 				t.Errorf("answers = %d, want %d", len(reply.Answers), tc.wantAnswers)
 			}
-			if reply.Header.ID != 0x1234 || !reply.Header.Response || !reply.Header.RecursionDesired {
+			if reply.ID != 0x1234 || !reply.Response || !reply.RecursionDesired {
 				t.Errorf("header = %+v, want the query's ID and recursion flag on a response", reply.Header)
 			}
 			if len(reply.Questions) != 1 || reply.Questions[0].Type != tc.typ {

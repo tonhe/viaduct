@@ -572,16 +572,11 @@ func (e *errSender) WriteTo(_ []byte, _ net.Addr) (int, error)  { return 0, net.
 // cannot fall back to a global IP→TTL lookup.
 func TestEchoInvariant1_NoHopTableImport(t *testing.T) {
 	fset := token.NewFileSet()
-	pkgs, err := parser.ParseDir(fset, ".", nil, parser.ImportsOnly)
-	if err != nil {
-		t.Fatalf("parse package dir: %v", err)
-	}
-	for _, pkg := range pkgs {
-		for fname, f := range pkg.Files {
-			for _, imp := range f.Imports {
-				if strings.Contains(imp.Path.Value, "internal/hop") {
-					t.Errorf("%s imports %s: probe must not reference the hop package (invariant 1)", fname, imp.Path.Value)
-				}
+	files := parseSources(t, fset, nil, parser.ImportsOnly)
+	for fname, f := range files {
+		for _, imp := range f.Imports {
+			if strings.Contains(imp.Path.Value, "internal/hop") {
+				t.Errorf("%s imports %s: probe must not reference the hop package (invariant 1)", fname, imp.Path.Value)
 			}
 		}
 	}
