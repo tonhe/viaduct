@@ -61,6 +61,11 @@ func (m Model) onHopUpdate(msg HopUpdateMsg) (Model, tea.Cmd) {
 	case probe.ProbeICMPEcho:
 		kind = hop.KindEcho
 	}
+	if kind == hop.KindEcho && s.table.EchoReplyUncounted(r.IP, r.TTL, r.SentAt) {
+		// The echo's send is not counted (a reset cleared it, or the node
+		// it went to): neither is its reply.
+		return m, nil
+	}
 	if !h.AddSample(r.IP, r.RTT, r.FlowID, kind) {
 		// A reply to a probe sent before a reset: not counted.
 		return m, nil
@@ -111,23 +116,14 @@ func (m Model) onASN(msg ASNMsg) (Model, tea.Cmd) {
 	return m, nil
 }
 
-// onEchoSent attributes an echo send to the exact {IP, TTL} node.
-// Uses Get to avoid fabricating a hop row for an unknown TTL.
+// onEchoSent attributes an echo send to the exact {IP, TTL} node
+// (hop.Table.NoteEchoSent). It creates no hop row or node.
 func (m Model) onEchoSent(msg EchoSentMsg) (Model, tea.Cmd) {
 	s := m.sessionAt(msg.TargetIdx)
 	if s == nil {
 		return m, nil
 	}
-	h := s.table.Get(msg.TTL)
-	if h == nil {
-		return m, nil
-	}
-	for _, node := range h.GetNodes() {
-		if ip := node.GetIP(); ip != nil && ip.Equal(msg.IP) {
-			node.MarkEchoSent()
-			break
-		}
-	}
+	s.table.NoteEchoSent(msg.IP, msg.TTL, msg.SentAt)
 	return m, nil
 }
 

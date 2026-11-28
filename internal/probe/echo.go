@@ -50,8 +50,10 @@ func (t *Tracer) SubmitEchoTargets(targets []EchoTarget) {
 	}
 }
 
-// SetOnEchoSent registers the per-send attribution callback (ip, ttl).
-func (t *Tracer) SetOnEchoSent(f func(ip net.IP, ttl int)) { t.onEchoSent = f }
+// SetOnEchoSent registers the per-send attribution callback: the echo went
+// to ip at ttl, and sentAt is the send time its reply's Result.SentAt
+// carries.
+func (t *Tracer) SetOnEchoSent(f func(ip net.IP, ttl int, sentAt time.Time)) { t.onEchoSent = f }
 
 const echoFullTTL = 64
 
@@ -125,13 +127,14 @@ func (t *Tracer) sendEchoes(snd probeSender, seq *int) {
 		}
 		key := probeKey{SrcPort: t.cfg.EchoID, DstPort: wire, Seq: 0}
 		// The reply must come from the address this echo is sent to.
-		t.pm.addTo(key, tgt.TTL, 0, time.Now(), ProbeICMPEcho, tgt.IP)
+		sentAt := time.Now()
+		t.pm.addTo(key, tgt.TTL, 0, sentAt, ProbeICMPEcho, tgt.IP)
 		if !t.send(snd, t.echoSock, ProbeICMPEcho, echoFullTTL, pkt, &net.IPAddr{IP: tgt.IP}) {
 			t.pm.remove(key)
 			continue
 		}
 		if t.onEchoSent != nil {
-			t.onEchoSent(tgt.IP, tgt.TTL)
+			t.onEchoSent(tgt.IP, tgt.TTL, sentAt)
 		}
 		time.Sleep(t.cfg.ProbeDelay)
 	}

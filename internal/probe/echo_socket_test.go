@@ -109,7 +109,7 @@ func TestRun_EchoTierFallsBackToTheSharedSocket(t *testing.T) {
 			})
 			tr.SubmitEchoTargets([]EchoTarget{{IP: net.ParseIP(fam.hop), TTL: 1}})
 			var echoed int
-			tr.SetOnEchoSent(func(net.IP, int) { echoed++ })
+			tr.SetOnEchoSent(func(net.IP, int, time.Time) { echoed++ })
 			runFor(t, tr, 5*time.Second)
 
 			if opens != 1 {
@@ -174,7 +174,7 @@ func TestRun_EchoSocketStallDoesNotStallTheProbeSocket(t *testing.T) {
 					{IP: net.ParseIP(fam.hop), TTL: 3},
 				})
 				var echoed int
-				tr.SetOnEchoSent(func(net.IP, int) { echoed++ })
+				tr.SetOnEchoSent(func(net.IP, int, time.Time) { echoed++ })
 				// What the stall flags say at the end of each round's sends
 				// would be gone by OnRoundEnd, so the probes that left are the
 				// evidence: every one of them, in every round.

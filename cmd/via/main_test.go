@@ -319,14 +319,14 @@ type stubTracer struct {
 	results       []probe.Result
 	onRound       probe.RoundMarker
 	onRoundEnd    func()
-	onEchoSent    func(ip net.IP, ttl int)
+	onEchoSent    func(ip net.IP, ttl int, sentAt time.Time)
 	echoSubmitted [][]probe.EchoTarget // one entry per SubmitEchoTargets call
 	stubDest
 }
 
 func (s *stubTracer) SetOnRoundSent(r probe.RoundMarker) { s.onRound = r }
 func (s *stubTracer) SetOnRoundEnd(f func())             { s.onRoundEnd = f }
-func (s *stubTracer) SetOnEchoSent(f func(ip net.IP, ttl int)) {
+func (s *stubTracer) SetOnEchoSent(f func(ip net.IP, ttl int, sentAt time.Time)) {
 	s.onEchoSent = f
 }
 func (s *stubTracer) SubmitEchoTargets(targets []probe.EchoTarget) {
@@ -902,7 +902,7 @@ func TestRunReport_EchoWiring(t *testing.T) {
 
 	// TTL 1, IP 192.0.2.1 — fire onEchoSent, expect Sent=1 on that node.
 	knownIP := net.ParseIP("192.0.2.1")
-	stub.onEchoSent(knownIP, 1)
+	stub.onEchoSent(knownIP, 1, time.Now())
 
 	h := capturedTable.Get(1)
 	if h == nil {
@@ -924,8 +924,8 @@ func TestRunReport_EchoWiring(t *testing.T) {
 
 	// Unknown IP — must be a no-op (no node exists at TTL 1 for this address).
 	unknownIP := net.ParseIP("192.0.2.99")
-	stub.onEchoSent(unknownIP, 1) // should not panic or mutate anything
+	stub.onEchoSent(unknownIP, 1, time.Now()) // should not panic or mutate anything
 
 	// Unknown TTL — must be a no-op (no hop exists at TTL 99).
-	stub.onEchoSent(knownIP, 99) // should not panic or mutate anything
+	stub.onEchoSent(knownIP, 99, time.Now()) // should not panic or mutate anything
 }

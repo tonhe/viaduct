@@ -28,10 +28,10 @@ type stalledTracer struct {
 	stubDest
 }
 
-func (s *stalledTracer) SetOnRoundSent(r probe.RoundMarker)   { s.onRound = r }
-func (s *stalledTracer) SetOnRoundEnd(f func())               { s.onRoundEnd = f }
-func (s *stalledTracer) SetOnEchoSent(func(net.IP, int))      {}
-func (s *stalledTracer) SubmitEchoTargets([]probe.EchoTarget) {}
+func (s *stalledTracer) SetOnRoundSent(r probe.RoundMarker)         { s.onRound = r }
+func (s *stalledTracer) SetOnRoundEnd(f func())                     { s.onRoundEnd = f }
+func (s *stalledTracer) SetOnEchoSent(func(net.IP, int, time.Time)) {}
+func (s *stalledTracer) SubmitEchoTargets([]probe.EchoTarget)       {}
 
 func (s *stalledTracer) mark(ttl, icmpTTL, primary int) {
 	if m, ok := s.onRound.(probe.RoundTypeMarker); ok {

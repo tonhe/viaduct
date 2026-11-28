@@ -182,7 +182,7 @@ The tracer also calls back at three points: probes written for a TTL (straight i
 
 Messages that belong to one target carry a `TargetIdx`. Hostname and ASN results are applied to matching addresses in every session, because two targets often share their first hops.
 
-The view redraws on a 100 ms tick. `p` pauses every tracer through an atomic flag. `r` resets every table.
+The view redraws on a 100 ms tick. `p` pauses every tracer through an atomic flag. `r` resets every table. A hop whose round was open at the reset drops the replies that arrive until the round closes or the next round is sent (`Hop.Reset`). An echo reply is counted only with its send: each echo's send and reply carry the same send time (`EchoSentMsg.SentAt`, `probe.Result.SentAt`), and `Table.NoteEchoSent` and `Table.EchoReplyUncounted` leave out an echo sent before the reset and one sent after it to a node the reset cleared, however late its reply. The order in which an echo's send and reply reach the model plays no part, so a reply that comes before its send is counted.
 
 If every target fails at setup, `via` prints each error and exits 1 before the TUI starts. A target that fails while others succeed stays in the session list as an error row. In multi-target report mode the other targets are still traced, each failure goes to stderr, a failed target stays in the JSON with an `error` field, and the exit status is non-zero.
 

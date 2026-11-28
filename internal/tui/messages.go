@@ -64,4 +64,7 @@ type EchoSentMsg struct {
 	TargetIdx int
 	IP        net.IP
 	TTL       int
+	// SentAt is the send time the tracer gave; the reply's Result.SentAt is
+	// the same, so the table can tell the two belong together.
+	SentAt time.Time
 }

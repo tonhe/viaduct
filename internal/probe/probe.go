@@ -110,6 +110,10 @@ type Result struct {
 	IsTarget  bool // true if this is the final destination (Echo Reply)
 	FlowID    int  // ECMP flow identifier (0-based)
 	ProbeType ProbeType
+	// SentAt is when the probe this answers was sent. For an echo it is the
+	// time the echo-sent callback was given for the same send, so the two
+	// can be matched (hop.Table.EchoReplyUncounted).
+	SentAt time.Time
 }
 
 // probeKey identifies an outstanding probe by port pair and sequence.
@@ -319,7 +323,7 @@ type Tracer struct {
 	// echo tier state: per-tracer target set for full-TTL ICMP Echo probes
 	// dispatched from round 2 onward. Nothing here is shared across sessions.
 	echo       echoState
-	onEchoSent func(ip net.IP, ttl int)
+	onEchoSent func(ip net.IP, ttl int, sentAt time.Time)
 
 	// sends is the send loop's record of probes that did not leave (send.go).
 	sends sendState
@@ -1053,6 +1057,7 @@ func (t *Tracer) listen(ctx context.Context, conn icmpPacketConn, results chan<-
 			IsTarget:  isTarget,
 			FlowID:    rec.flowID,
 			ProbeType: rec.probeType,
+			SentAt:    rec.sentAt,
 		}:
 		case <-ctx.Done():
 			return
