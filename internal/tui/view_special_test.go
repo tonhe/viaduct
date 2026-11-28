@@ -129,11 +129,13 @@ func withAlertHealthy() testOpt {
 }
 
 // withAlertDegraded attaches an alert engine and directly seeds it into
-// AlertDegraded state with peak loss data, using same-package field access.
+// AlertDegraded state with current and peak loss data, using same-package
+// field access.
 func withAlertDegraded() testOpt {
 	return func(m *Model) {
 		m.sessions[0].alertEngine = NewAlertEngine(5.0, 200*time.Millisecond, 3)
 		m.sessions[0].alertEngine.state = AlertDegraded
+		m.sessions[0].alertEngine.lastLoss = 5.3
 		m.sessions[0].alertEngine.peakLoss = 12.5
 		m.sessions[0].alertEngine.affectedHop = 3
 		m.sessions[0].alertEngine.consecutiveBad = 3

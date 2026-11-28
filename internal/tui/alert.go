@@ -23,12 +23,12 @@ type AlertEngine struct {
 
 	state          AlertState
 	consecutiveBad int
+	lastLoss       float64 // the destination's loss in the last round Update saw
 	peakLoss       float64
 	peakLatency    time.Duration
 	affectedHop    int
 	affectedASN    string
 	disabled       bool
-	lastMaxTTL     int // the last TTL ObserveRound looked at in the round before
 }
 
 // NewAlertEngine creates a new alert engine with the given thresholds.
@@ -48,6 +48,7 @@ func (e *AlertEngine) Update(destLoss float64, destLatency time.Duration) bool {
 	if e.disabled {
 		return false
 	}
+	e.lastLoss = destLoss
 
 	bad := false
 	if e.lossThreshold > 0 && destLoss > e.lossThreshold {
@@ -104,15 +105,14 @@ func (e *AlertEngine) ObserveRound(hops []*hop.Hop, sentTo map[int]bool, maxTTL 
 	// The engine follows the destination's hop, whichever TTL that is. When
 	// the destination moves (hop.Table.TargetTTL) the count of bad rounds and
 	// a raised alert carry over: they are about the destination, and a good
-	// round at its new hop clears them as it would at the old one. Only the
-	// hop named as affected is looked for again.
-	moved := e.lastMaxTTL != 0 && maxTTL != e.lastMaxTTL
-	e.lastMaxTTL = maxTTL
+	// round at its new hop clears them as it would at the old one.
 	destLoss, destLatency := destAlertMetrics(hopMap, maxTTL)
-	changed := e.Update(destLoss, destLatency)
-	if e.State() == AlertDegraded && (changed || moved) {
-		e.FindAffectedHop(hopMap, maxTTL, computeDeltas(hopMap, maxTTL))
-	}
+	e.Update(destLoss, destLatency)
+	// The hop named as affected is looked for again every round while the
+	// alert is up, so it follows the table: a hop whose loss stops being
+	// measured (it becomes rate-limited, say) is no longer named
+	// (viaduct#207). FindAffectedHop clears it once the alert is down.
+	e.FindAffectedHop(hopMap, maxTTL, computeDeltas(hopMap, maxTTL))
 }
 
 // SetAffectedHop records which hop is causing the problem.
@@ -131,14 +131,16 @@ func (e *AlertEngine) AffectedHopTTL() int {
 	return e.affectedHop
 }
 
-// Message returns the alert message, or empty if healthy.
+// Message returns the alert message, or empty if healthy. A loss alert gives
+// the destination's loss in the last round and the highest it has been since
+// the alert was last down, labelled: "5.3% now, peak 12.4%".
 func (e *AlertEngine) Message() string {
 	if e.state != AlertDegraded {
 		return ""
 	}
 	var msg string
 	if e.peakLoss > 0 {
-		msg = fmt.Sprintf("! Sustained loss to destination: %.1f%%", e.peakLoss)
+		msg = fmt.Sprintf("! Sustained loss to destination: %.1f%% now, peak %.1f%%", e.lastLoss, e.peakLoss)
 	} else {
 		msg = fmt.Sprintf("! Sustained high latency to destination: %v", e.peakLatency)
 	}
@@ -187,11 +189,18 @@ func destAlertTTL(hopMap map[int]*hop.Hop, maxTTL int) int {
 }
 
 // FindAffectedHop walks backward from the destination to find the first hop
-// contributing to the degradation.
+// contributing to the degradation, and records it (0 when there is none).
+//
+// For a loss alert only a hop whose loss is measured (hop.LossMeasured) can
+// be named: a rate-limited hop's figure is its echo loss and a provisional
+// one's is not yet known to be loss at all, so neither says the hop loses
+// the destination's packets. That holds for the destination itself, the hop
+// named when no hop before it qualifies. When none qualifies, none is named
+// (viaduct#207).
 func (e *AlertEngine) FindAffectedHop(hopMap map[int]*hop.Hop, maxTTL int, deltas []time.Duration) {
+	e.affectedHop = 0
+	e.affectedASN = ""
 	if e.state != AlertDegraded {
-		e.affectedHop = 0
-		e.affectedASN = ""
 		return
 	}
 
@@ -215,10 +224,14 @@ func (e *AlertEngine) FindAffectedHop(hopMap map[int]*hop.Hop, maxTTL int, delta
 	destHop := hopMap[destTTL]
 	destNode := destHop.PrimaryNode()
 
-	// Loss alert: walk backward, find first hop with loss within 2% of destination.
-	// Each hop's loss is read once, from one snapshot: a round that ends
-	// while this runs cannot give two figures for the same hop.
-	if destLoss := destHop.LossSnapshot().SettledLoss; e.lossThreshold > 0 && destLoss > e.lossThreshold {
+	// Loss alert: walk backward, find first hop with measured loss within 2%
+	// of destination. Each hop's loss is read once, from one snapshot: a
+	// round that ends while this runs cannot give two figures for the same
+	// hop.
+	destSnap := destHop.LossSnapshot()
+	lossAlert := e.lossThreshold > 0 && destSnap.SettledLoss > e.lossThreshold
+	if lossAlert {
+		destLoss := destSnap.SettledLoss
 		for i := destTTL - 1; i >= 1; i-- {
 			h, ok := hopMap[i]
 			if !ok || h == nil {
@@ -228,7 +241,7 @@ func (e *AlertEngine) FindAffectedHop(hopMap map[int]*hop.Hop, maxTTL int, delta
 			if pn == nil || pn.GetReceived() == 0 {
 				continue
 			}
-			if h.LossSnapshot().SettledLoss >= destLoss-2.0 {
+			if snap := h.LossSnapshot(); snap.Kind == hop.LossMeasured && snap.SettledLoss >= destLoss-2.0 {
 				asn, org := pn.GetASN()
 				asnStr := ""
 				if asn > 0 {
@@ -264,7 +277,11 @@ func (e *AlertEngine) FindAffectedHop(hopMap map[int]*hop.Hop, maxTTL int, delta
 		}
 	}
 
-	// Fallback: destination itself
+	// Fallback: destination itself, unless the alert is about loss and the
+	// destination's loss is not a measured one.
+	if lossAlert && destSnap.Kind != hop.LossMeasured {
+		return
+	}
 	asn, org := destNode.GetASN()
 	asnStr := ""
 	if asn > 0 {
@@ -277,6 +294,7 @@ func (e *AlertEngine) FindAffectedHop(hopMap map[int]*hop.Hop, maxTTL int, delta
 func (e *AlertEngine) Reset() {
 	e.state = AlertHealthy
 	e.consecutiveBad = 0
+	e.lastLoss = 0
 	e.peakLoss = 0
 	e.peakLatency = 0
 	e.affectedHop = 0

@@ -124,7 +124,7 @@ via v0.3.0 (build)   Target: example.com (192.0.2.1)    Proto: UDP/ECMP    Probe
 4        *
 5        203.0.113.99    example.com     AS64511  10.0%    10    12.1    11.9    ████·█████
 
-! Sustained loss to destination: 10.0% (hop 5 affected, AS64511)
+! Sustained loss to destination: 10.0% now, peak 10.0% (hop 5 affected, AS64511)
 Tracing... 5 hops    Elapsed: 10s    DNS: on    6 flows    j/k:scroll e:export p:pause r:reset [d] Health q:quit
 ```
 
