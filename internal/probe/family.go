@@ -79,7 +79,9 @@ func TimeExceededType(v int) icmp.Type {
 //
 // For v == 4: parses IPv4 header (variable-length via IHL) + transport.
 // For v == 6: parses IPv6 header (40 bytes) + optional extension headers,
-//   following the NextHeader chain until a transport-layer protocol is reached.
+//
+//	following the NextHeader chain until a transport-layer protocol is reached.
+//
 // The transport is assumed to be at the start of the returned slice; only
 // the first 4 bytes are read (src port, dst port).
 func ParseInnerHeader(v int, payload []byte) (src, dst net.IP, proto int, srcPort, dstPort uint16, err error) {
@@ -226,8 +228,10 @@ func IsPrivate(ip net.IP) bool {
 }
 
 // ASNReverseName builds the DNS name for Team Cymru ASN lookup.
-//   v4: 1.2.3.4   -> 4.3.2.1.origin.asn.cymru.com
-//   v6: 2001:db8::1 -> 1.0.0.0...0.8.b.d.0.1.0.0.2.origin6.asn.cymru.com
+//
+//	v4: 1.2.3.4   -> 4.3.2.1.origin.asn.cymru.com
+//	v6: 2001:db8::1 -> 1.0.0.0...0.8.b.d.0.1.0.0.2.origin6.asn.cymru.com
+//
 // Returns empty string if the IP cannot be classified.
 func ASNReverseName(v int, ip net.IP) string {
 	if v == 6 {

@@ -3,10 +3,10 @@ package probe
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand"
 	"net"
-	"errors"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -107,8 +107,8 @@ type Result struct {
 	TTL       int
 	IP        net.IP
 	RTT       time.Duration
-	IsTarget  bool      // true if this is the final destination (Echo Reply)
-	FlowID    int       // ECMP flow identifier (0-based)
+	IsTarget  bool // true if this is the final destination (Echo Reply)
+	FlowID    int  // ECMP flow identifier (0-based)
 	ProbeType ProbeType
 }
 
