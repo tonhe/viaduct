@@ -233,4 +233,3 @@ func parseASNameResponse(txt string) string {
 	parts := strings.Split(txt, "|")
 	return strings.TrimSpace(parts[len(parts)-1])
 }
-

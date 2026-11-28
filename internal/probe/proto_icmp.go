@@ -24,7 +24,7 @@ func NewICMPProtocol(cfg Config) *ICMPProtocol {
 	}
 }
 
-func (p *ICMPProtocol) Name() string           { return "icmp" }
+func (p *ICMPProtocol) Name() string            { return "icmp" }
 func (p *ICMPProtocol) SupportsMultipath() bool { return false }
 
 // icmpWireSeq is the sequence number an ICMP echo carries for a run's probe
