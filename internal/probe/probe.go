@@ -928,7 +928,9 @@ func (t *Tracer) listen(ctx context.Context, conn icmpPacketConn, results chan<-
 		default:
 		}
 
-		conn.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+		// The deadline only lets the loop see ctx end between reads. If it
+		// cannot be set, the read ends when Run closes the socket.
+		_ = conn.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
 		n, peer, err := conn.ReadFrom(buf)
 		if err != nil {
 			if errors.Is(err, net.ErrClosed) {
