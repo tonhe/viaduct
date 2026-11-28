@@ -10,9 +10,10 @@ import (
 
 // #120: after r, an echo reply whose send is not counted is not counted
 // either, however late it comes. The tracer is simulated at its seams: it
-// marks the TTL sent on the table directly, and its replies, echo sends and
-// round ends reach the model as messages, each echo's send and reply carrying
-// the same send time.
+// marks the TTL sent on the table directly and takes each echo's send ID
+// from the table, and its replies, echo sends and round ends reach the model
+// as messages, each echo's send and reply carrying the same ID. Nothing waits
+// between steps: the IDs order the sends against the reset on any clock.
 func TestReset_EchoReplySlowerThanTheRoundDelayIsNotCounted(t *testing.T) {
 	const ttl = 3
 	ip := net.ParseIP("192.0.2.3")
@@ -21,15 +22,15 @@ func TestReset_EchoReplySlowerThanTheRoundDelayIsNotCounted(t *testing.T) {
 
 	ttlReply := func() {
 		m, _ = m.onHopUpdate(HopUpdateMsg{Result: probe.Result{
-			TTL: ttl, IP: ip, RTT: time.Millisecond, ProbeType: probe.ProbeICMPTTL, SentAt: time.Now(),
+			TTL: ttl, IP: ip, RTT: time.Millisecond, ProbeType: probe.ProbeICMPTTL,
 		}})
 	}
-	echoSent := func(at time.Time) {
-		m, _ = m.onEchoSent(EchoSentMsg{IP: ip, TTL: ttl, SentAt: at})
+	echoSent := func(id uint64) {
+		m, _ = m.onEchoSent(EchoSentMsg{IP: ip, TTL: ttl, SendID: id})
 	}
-	echoReply := func(at time.Time) {
+	echoReply := func(id uint64) {
 		m, _ = m.onHopUpdate(HopUpdateMsg{Result: probe.Result{
-			TTL: ttl, IP: ip, RTT: time.Since(at), ProbeType: probe.ProbeICMPEcho, SentAt: at,
+			TTL: ttl, IP: ip, RTT: time.Millisecond, ProbeType: probe.ProbeICMPEcho, EchoSendID: id,
 		}})
 	}
 	roundEnd := func() { m, _ = m.onRoundEnd(RoundEndMsg{}) }
@@ -50,20 +51,19 @@ func TestReset_EchoReplySlowerThanTheRoundDelayIsNotCounted(t *testing.T) {
 	// Round 1: the node answers its TTL probe and its echo.
 	s.table.MarkRoundSent(ttl, 1)
 	ttlReply()
-	at1 := time.Now()
-	echoSent(at1)
-	echoReply(at1)
+	id1 := s.table.NextEchoSendID()
+	echoSent(id1)
+	echoReply(id1)
 	roundEnd()
 
 	// Round 2: one echo goes out and is counted, then r is pressed with the
 	// round open. The round's other echo goes out after the reset, to the
 	// target the tracer already holds; the reset cleared its node.
 	s.table.MarkRoundSent(ttl, 1)
-	before := time.Now()
+	before := s.table.NextEchoSendID()
 	echoSent(before)
-	time.Sleep(time.Millisecond)
 	m, _ = m.onMainKey(keyPress("r"))
-	after := time.Now()
+	after := s.table.NextEchoSendID()
 	echoSent(after)
 	roundEnd()
 
@@ -83,9 +83,9 @@ func TestReset_EchoReplySlowerThanTheRoundDelayIsNotCounted(t *testing.T) {
 
 	// The node's own echoes count, a fast reply that comes before its send
 	// included.
-	at3 := time.Now()
-	echoReply(at3)
-	echoSent(at3)
+	id3 := s.table.NextEchoSendID()
+	echoReply(id3)
+	echoSent(id3)
 	roundEnd()
 	if sent, received := echo(); sent != 1 || received != 1 {
 		t.Errorf("after round 3: echo sent/received = %d/%d, want 1/1", sent, received)

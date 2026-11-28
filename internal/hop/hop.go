@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -924,10 +925,12 @@ type Table struct {
 	// round end, 0 while it has not placed the target (destination.go).
 	destTTL int
 
-	// resetAt is when ResetAll last ran, and uncountedEchoes the echoes sent
+	// echoSendIDs hands out echo send IDs. resetEchoSendID is the last one
+	// handed out when ResetAll last ran, and uncountedEchoes the echoes sent
 	// since to nodes it had cleared: their replies are not counted
 	// (echo_reset.go).
-	resetAt         time.Time
+	echoSendIDs     atomic.Uint64
+	resetEchoSendID uint64
 	uncountedEchoes map[echoSend]struct{}
 }
 
@@ -1033,7 +1036,7 @@ func (t *Table) MaxTTLSeen() int {
 func (t *Table) ResetAll() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.resetAt = time.Now()
+	t.resetEchoSendID = t.echoSendIDs.Load()
 	for _, h := range t.hops {
 		h.Reset()
 	}

@@ -198,7 +198,6 @@ func (t *Tracer) listenTCP(ctx context.Context, src tcpSegmentSource, pm *probeM
 			IsTarget:  true,
 			FlowID:    rec.flowID,
 			ProbeType: ProbeTCPTTL,
-			SentAt:    rec.sentAt,
 		}:
 		case <-ctx.Done():
 			return

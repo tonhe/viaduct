@@ -306,7 +306,7 @@ func TestEchoBudgetRoundRobin(t *testing.T) {
 		ip  string
 		ttl int
 	}
-	tr.SetOnEchoSent(func(ip net.IP, ttl int, _ time.Time) {
+	tr.SetOnEchoSent(func(ip net.IP, ttl int, _ uint64) {
 		mu.Lock()
 		cbs = append(cbs, struct {
 			ip  string

@@ -239,9 +239,6 @@ func TestTCPSeam_DestinationSeenThroughTheCapture(t *testing.T) {
 				if r.TTL < 3 || !r.IP.Equal(net.ParseIP(fam.target)) || r.ProbeType != ProbeTCPTTL {
 					t.Errorf("destination result = %+v, want the target at TTL 3 or beyond by a TCP probe", r)
 				}
-				if r.SentAt.IsZero() || r.SentAt.After(time.Now().Add(-r.RTT)) {
-					t.Errorf("destination result SentAt = %v with RTT %v, want the probe's send time", r.SentAt, r.RTT)
-				}
 				if r.TTL == 3 {
 					atHop++
 				}

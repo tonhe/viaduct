@@ -61,7 +61,7 @@ func (m Model) onHopUpdate(msg HopUpdateMsg) (Model, tea.Cmd) {
 	case probe.ProbeICMPEcho:
 		kind = hop.KindEcho
 	}
-	if kind == hop.KindEcho && s.table.EchoReplyUncounted(r.IP, r.TTL, r.SentAt) {
+	if kind == hop.KindEcho && s.table.EchoReplyUncounted(r.IP, r.TTL, r.EchoSendID) {
 		// The echo's send is not counted (a reset cleared it, or the node
 		// it went to): neither is its reply.
 		return m, nil
@@ -123,7 +123,7 @@ func (m Model) onEchoSent(msg EchoSentMsg) (Model, tea.Cmd) {
 	if s == nil {
 		return m, nil
 	}
-	s.table.NoteEchoSent(msg.IP, msg.TTL, msg.SentAt)
+	s.table.NoteEchoSent(msg.IP, msg.TTL, msg.SendID)
 	return m, nil
 }
 

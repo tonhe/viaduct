@@ -50,10 +50,11 @@ func (s *scriptedTracer) DestinationTTL() int {
 	return s.stubDest.DestinationTTL()
 }
 
-func (s *scriptedTracer) SetOnRoundSent(r probe.RoundMarker)         { s.onRound = r }
-func (s *scriptedTracer) SetOnRoundEnd(f func())                     { s.onRoundEnd = f }
-func (s *scriptedTracer) SetOnEchoSent(func(net.IP, int, time.Time)) {}
-func (s *scriptedTracer) SubmitEchoTargets([]probe.EchoTarget)       {}
+func (s *scriptedTracer) SetOnRoundSent(r probe.RoundMarker)      { s.onRound = r }
+func (s *scriptedTracer) SetOnRoundEnd(f func())                  { s.onRoundEnd = f }
+func (s *scriptedTracer) SetOnEchoSent(func(net.IP, int, uint64)) {}
+func (s *scriptedTracer) SetEchoSendIDs(func() uint64)            {}
+func (s *scriptedTracer) SubmitEchoTargets([]probe.EchoTarget)    {}
 
 func (s *scriptedTracer) Run(_ context.Context, out chan<- probe.Result) error {
 	tbl := s.onRound.(*hop.Table)

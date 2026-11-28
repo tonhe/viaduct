@@ -434,7 +434,7 @@ func TestRun_StalledEchoIsNotCountedAndDoesNotStopTheTrace(t *testing.T) {
 				{IP: net.ParseIP(fam.hop), TTL: 3},
 			})
 			var echoesSent int32
-			tr.SetOnEchoSent(func(net.IP, int, time.Time) { atomic.AddInt32(&echoesSent, 1) })
+			tr.SetOnEchoSent(func(net.IP, int, uint64) { atomic.AddInt32(&echoesSent, 1) })
 			var sent sentCounter
 			tr.SetOnRoundSent(&sent)
 			runFor(t, tr, 5*time.Second)
@@ -579,7 +579,7 @@ func TestSendEchoes_SkipsIPv6LinkLocalWithoutZone(t *testing.T) {
 	tr.SubmitEchoTargets([]EchoTarget{{IP: linkLocal, TTL: 1}, {IP: global, TTL: 2}})
 
 	var echoed []string
-	tr.SetOnEchoSent(func(ip net.IP, _ int, _ time.Time) { echoed = append(echoed, ip.String()) })
+	tr.SetOnEchoSent(func(ip net.IP, _ int, _ uint64) { echoed = append(echoed, ip.String()) })
 	snd := newStallSender(nil)
 	seq := 0
 	for i := 0; i < 3; i++ {
@@ -709,7 +709,7 @@ func TestDebugLog_ImmediateFailureOncePerAddress(t *testing.T) {
 	tr := stallTracer(cfg, target, snd)
 	tr.SubmitEchoTargets([]EchoTarget{{IP: hopA, TTL: 1}, {IP: hopB, TTL: 2}})
 	var echoed []string
-	tr.SetOnEchoSent(func(ip net.IP, _ int, _ time.Time) { echoed = append(echoed, ip.String()) })
+	tr.SetOnEchoSent(func(ip net.IP, _ int, _ uint64) { echoed = append(echoed, ip.String()) })
 	runFor(t, tr, 5*time.Second)
 
 	got := sink.matching("send failed")

@@ -51,9 +51,15 @@ func (t *Tracer) SubmitEchoTargets(targets []EchoTarget) {
 }
 
 // SetOnEchoSent registers the per-send attribution callback: the echo went
-// to ip at ttl, and sentAt is the send time its reply's Result.SentAt
-// carries.
-func (t *Tracer) SetOnEchoSent(f func(ip net.IP, ttl int, sentAt time.Time)) { t.onEchoSent = f }
+// to ip at ttl, and sendID is the ID its send was given, which its reply's
+// Result.EchoSendID carries too.
+func (t *Tracer) SetOnEchoSent(f func(ip net.IP, ttl int, sendID uint64)) { t.onEchoSent = f }
+
+// SetEchoSendIDs sets where echo send IDs come from: next is called once for
+// each echo, before it is written, and gives an ID that orders the send
+// against anything else that takes IDs from the same source (a reset of the
+// hop table: hop.Table.NextEchoSendID). Without it the IDs are 0.
+func (t *Tracer) SetEchoSendIDs(next func() uint64) { t.nextEchoSendID = next }
 
 const echoFullTTL = 64
 
@@ -127,14 +133,17 @@ func (t *Tracer) sendEchoes(snd probeSender, seq *int) {
 		}
 		key := probeKey{SrcPort: t.cfg.EchoID, DstPort: wire, Seq: 0}
 		// The reply must come from the address this echo is sent to.
-		sentAt := time.Now()
-		t.pm.addTo(key, tgt.TTL, 0, sentAt, ProbeICMPEcho, tgt.IP)
+		var sendID uint64
+		if t.nextEchoSendID != nil {
+			sendID = t.nextEchoSendID()
+		}
+		t.pm.addEchoTo(key, tgt.TTL, time.Now(), tgt.IP, sendID)
 		if !t.send(snd, t.echoSock, ProbeICMPEcho, echoFullTTL, pkt, &net.IPAddr{IP: tgt.IP}) {
 			t.pm.remove(key)
 			continue
 		}
 		if t.onEchoSent != nil {
-			t.onEchoSent(tgt.IP, tgt.TTL, sentAt)
+			t.onEchoSent(tgt.IP, tgt.TTL, sendID)
 		}
 		time.Sleep(t.cfg.ProbeDelay)
 	}

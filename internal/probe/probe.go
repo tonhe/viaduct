@@ -110,10 +110,10 @@ type Result struct {
 	IsTarget  bool // true if this is the final destination (Echo Reply)
 	FlowID    int  // ECMP flow identifier (0-based)
 	ProbeType ProbeType
-	// SentAt is when the probe this answers was sent. For an echo it is the
-	// time the echo-sent callback was given for the same send, so the two
-	// can be matched (hop.Table.EchoReplyUncounted).
-	SentAt time.Time
+	// EchoSendID is, for an echo reply, the ID its send was given (see
+	// Tracer.SetEchoSendIDs) and the echo-sent callback had, so the two can
+	// be matched (hop.Table.EchoReplyUncounted). 0 when no IDs are handed out.
+	EchoSendID uint64
 }
 
 // probeKey identifies an outstanding probe by port pair and sequence.
@@ -134,6 +134,8 @@ type probeRecord struct {
 	// The listener accepts an Echo Reply only from this address. nil means
 	// unknown: no sender check.
 	dst net.IP
+	// echoSendID is the ID an echo-tier probe's send was given, 0 if none.
+	echoSendID uint64
 }
 
 // probeMap tracks outstanding probes.
@@ -157,6 +159,13 @@ func (pm *probeMap) addTo(key probeKey, ttl int, flowID int, sentAt time.Time, p
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
 	pm.items[key] = probeRecord{ttl: ttl, flowID: flowID, sentAt: sentAt, probeType: pt, dst: dst}
+}
+
+// addEchoTo is addTo for an echo-tier probe, with the ID its send was given.
+func (pm *probeMap) addEchoTo(key probeKey, ttl int, sentAt time.Time, dst net.IP, sendID uint64) {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	pm.items[key] = probeRecord{ttl: ttl, sentAt: sentAt, probeType: ProbeICMPEcho, dst: dst, echoSendID: sendID}
 }
 
 // pending counts the probes that are still unanswered and were sent less than
@@ -323,7 +332,9 @@ type Tracer struct {
 	// echo tier state: per-tracer target set for full-TTL ICMP Echo probes
 	// dispatched from round 2 onward. Nothing here is shared across sessions.
 	echo       echoState
-	onEchoSent func(ip net.IP, ttl int, sentAt time.Time)
+	onEchoSent func(ip net.IP, ttl int, sendID uint64)
+	// nextEchoSendID hands out echo send IDs (SetEchoSendIDs), nil for none.
+	nextEchoSendID func() uint64
 
 	// sends is the send loop's record of probes that did not leave (send.go).
 	sends sendState
@@ -1051,13 +1062,13 @@ func (t *Tracer) listen(ctx context.Context, conn icmpPacketConn, results chan<-
 
 		select {
 		case results <- Result{
-			TTL:       rec.ttl,
-			IP:        peerIP,
-			RTT:       rtt,
-			IsTarget:  isTarget,
-			FlowID:    rec.flowID,
-			ProbeType: rec.probeType,
-			SentAt:    rec.sentAt,
+			TTL:        rec.ttl,
+			IP:         peerIP,
+			RTT:        rtt,
+			IsTarget:   isTarget,
+			FlowID:     rec.flowID,
+			ProbeType:  rec.probeType,
+			EchoSendID: rec.echoSendID,
 		}:
 		case <-ctx.Done():
 			return

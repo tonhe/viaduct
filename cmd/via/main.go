@@ -49,7 +49,8 @@ type tracerIface interface {
 	SetOnRoundSent(probe.RoundMarker)
 	SetOnRoundEnd(func())
 	DestinationTTL() int
-	SetOnEchoSent(func(ip net.IP, ttl int, sentAt time.Time))
+	SetOnEchoSent(func(ip net.IP, ttl int, sendID uint64))
+	SetEchoSendIDs(next func() uint64)
 	SubmitEchoTargets([]probe.EchoTarget)
 	Run(ctx context.Context, results chan<- probe.Result) error
 }
@@ -745,8 +746,9 @@ func runTrace(cmd *cobra.Command, args []string) error {
 		}
 		model.SetSessionTracer(i, pt)
 		tracer.SetOnRoundSent(model.SessionTable(i))
-		pt.SetOnEchoSent(func(ip net.IP, ttl int, sentAt time.Time) {
-			p.Send(tui.EchoSentMsg{TargetIdx: sessionIdx, IP: ip, TTL: ttl, SentAt: sentAt})
+		pt.SetEchoSendIDs(model.SessionTable(i).NextEchoSendID)
+		pt.SetOnEchoSent(func(ip net.IP, ttl int, sendID uint64) {
+			p.Send(tui.EchoSentMsg{TargetIdx: sessionIdx, IP: ip, TTL: ttl, SendID: sendID})
 		})
 
 		tracer.SetOnRoundEnd(func() {
@@ -931,8 +933,9 @@ func runMultiReport(specs []tui.TargetSpec, protocolName string, opts reportOpts
 // rule (hop.Table.NoteEchoSent); report mode has no reset, so an echo always
 // has its node there.
 func wireEchoTier(pt tracerIface, table *hop.Table) {
-	pt.SetOnEchoSent(func(ip net.IP, ttl int, sentAt time.Time) {
-		table.NoteEchoSent(ip, ttl, sentAt)
+	pt.SetEchoSendIDs(table.NextEchoSendID)
+	pt.SetOnEchoSent(func(ip net.IP, ttl int, sendID uint64) {
+		table.NoteEchoSent(ip, ttl, sendID)
 	})
 }
 
@@ -1052,7 +1055,7 @@ func collectReport(targetIP net.IP, cfg probe.Config, opts reportOpts) (*hop.Tab
 // each round end (hop.Table.EndRound).
 func recordResult(table *hop.Table, r probe.Result) {
 	kind := probeKindFor(r.ProbeType)
-	if kind == hop.KindEcho && table.EchoReplyUncounted(r.IP, r.TTL, r.SentAt) {
+	if kind == hop.KindEcho && table.EchoReplyUncounted(r.IP, r.TTL, r.EchoSendID) {
 		return
 	}
 	table.GetOrCreate(r.TTL).AddSample(r.IP, r.RTT, r.FlowID, kind)
