@@ -9,7 +9,8 @@ viaduct (`via`) is a terminal traceroute tool written in Go. Package layout and 
 ```
 make build       # builds ./via
 make test        # go test ./...
-make test-all    # build + go test -race ./... + coverage gate
+make lint        # gofmt, go mod tidy -diff, golangci-lint
+make test-all    # build + lint + go test -race ./... + coverage gate
 ```
 
 Run `make test-all` before pushing. It is the local equivalent of the `Tests` workflow and must pass.

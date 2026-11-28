@@ -11,7 +11,7 @@ git clone https://github.com/tonhe/viaduct.git
 cd viaduct
 make build       # builds ./via
 make test        # fast test run
-make test-all    # what CI runs: build, race tests, coverage gate
+make test-all    # what CI runs: build, lint, race tests, coverage gate
 ```
 
 `via` opens raw sockets, so running it needs `sudo` or, on Linux, `sudo setcap cap_net_raw+ep ./via`. The unit tests need neither.

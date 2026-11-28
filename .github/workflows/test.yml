@@ -47,6 +47,21 @@ jobs:
         if: runner.os == 'macOS'
         run: sudo make test-root
 
+  # Static checks: the same as `make lint` (gofmt, go mod tidy -diff, and
+  # golangci-lint, pinned in the Makefile, with .golangci.yml). Linux only:
+  # the checks do not depend on the platform.
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.6'
+      - name: Lint
+        run: make lint
+
   # Network lab: runs via and mtr across a namespace topology with exact,
   # deterministic packet drops and asserts exact probe counts. Linux only.
   # The job has root, so it also runs the root-only probe tests on Linux
