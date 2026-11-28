@@ -148,7 +148,9 @@ func (t *Tracer) listenTCP(ctx context.Context, src tcpSegmentSource, pm *probeM
 			return
 		default:
 		}
-		src.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+		// The deadline only lets the loop see ctx end between reads. If it
+		// cannot be set, the read ends when run closes src.
+		_ = src.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
 		n, peer, err := src.ReadFrom(buf)
 		if err != nil {
 			if errors.Is(err, net.ErrClosed) || errors.Is(err, os.ErrClosed) {
