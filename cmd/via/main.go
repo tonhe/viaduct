@@ -48,6 +48,7 @@ var (
 type tracerIface interface {
 	SetOnRoundSent(probe.RoundMarker)
 	SetOnRoundEnd(func())
+	DestinationTTL() int
 	SetOnEchoSent(func(ip net.IP, ttl int))
 	SubmitEchoTargets([]probe.EchoTarget)
 	Run(ctx context.Context, results chan<- probe.Result) error
@@ -749,7 +750,9 @@ func runTrace(cmd *cobra.Command, args []string) error {
 		})
 
 		tracer.SetOnRoundEnd(func() {
-			p.Send(tui.RoundEndMsg{TargetIdx: sessionIdx})
+			// The TTL the round settled is read here, when the round ends,
+			// not when the message is handled (hop.Table.EndRound).
+			p.Send(tui.RoundEndMsg{TargetIdx: sessionIdx, DestTTL: pt.DestinationTTL()})
 		})
 
 		// Per-session probe results channel.
@@ -1009,7 +1012,7 @@ func collectReport(targetIP net.IP, cfg probe.Config, opts reportOpts) (*hop.Tab
 
 	debug := newReportDebug(targetIP, cfg, opts)
 	tracer.SetOnRoundEnd(func() {
-		debug.RoundClosed(table, tui.CloseRound(table))
+		debug.RoundClosed(table, tui.CloseRound(table, tracer.DestinationTTL()))
 		// Recompute the echo-target set from the live table each round; the
 		// tracer round-robins through it under EchoBudget.
 		tracer.SubmitEchoTargets(collectEchoTargets(table))
@@ -1051,12 +1054,13 @@ func collectReport(targetIP net.IP, cfg probe.Config, opts reportOpts) (*hop.Tab
 	return table, resolver, enricher, pathMaxTTL(table), nil
 }
 
-// recordResult adds a probe result to the hop table: the sample, and who
-// answered it, from which the table tells the destination's TTL.
+// recordResult adds a probe result to the hop table: the sample, and whether
+// the target answered it. Where the destination is comes from the tracer at
+// each round end (hop.Table.EndRound).
 func recordResult(table *hop.Table, r probe.Result) {
 	kind := probeKindFor(r.ProbeType)
 	table.GetOrCreate(r.TTL).AddSample(r.IP, r.RTT, r.FlowID, kind)
-	table.NoteReply(r.TTL, r.IP, r.FlowID, kind, r.IsTarget)
+	table.NoteReply(r.TTL, r.IP, r.IsTarget)
 }
 
 // pathMaxTTL is the last TTL a report shows: the destination's

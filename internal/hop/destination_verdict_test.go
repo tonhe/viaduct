@@ -18,7 +18,7 @@ import (
 // target, of which the flows in targetFlows are answered. Then one echo to
 // every node of the hop: the router's is answered, the target's when
 // targetEcho is true. The round is closed on the hop and on the table.
-func destRound(tbl *Table, ttl int, router net.IP, targetFlows []int, targetEcho bool) {
+func destRound(tbl *tracedTable, ttl int, router net.IP, targetFlows []int, targetEcho bool) {
 	h := tbl.GetOrCreate(ttl)
 	tbl.MarkRoundSentByType(ttl, 1, 2)
 	if router != nil {
@@ -41,14 +41,14 @@ func destRound(tbl *Table, ttl int, router net.IP, targetFlows []int, targetEcho
 
 // halfLossRounds runs rounds rounds in which the target loses half of its
 // replies, UDP and echo alike, and the router at the same TTL loses none.
-func halfLossRounds(tbl *Table, ttl, rounds int) {
+func halfLossRounds(tbl *tracedTable, ttl, rounds int) {
 	for r := 0; r < rounds; r++ {
 		destRound(tbl, ttl, destRouter, []int{r % 2}, r%2 == 0)
 	}
 }
 
 func TestDestinationVerdict_RouterAtTheSameTTLDoesNotDilute(t *testing.T) {
-	tbl := NewTable(30)
+	tbl := newTracedTable(30)
 	halfLossRounds(tbl, 5, 40)
 	if got := tbl.TargetTTL(); got != 5 {
 		t.Fatalf("fixture: TargetTTL = %d, want 5", got)
@@ -97,7 +97,7 @@ func TestDestinationVerdict_RouterAtTheSameTTLDoesNotDilute(t *testing.T) {
 // the target flow 1, losing half; at TTL 9 the target answers both. The
 // destination is TTL 9, and TTL 8 is an ordinary hop that lists the target.
 func TestDestinationVerdict_OtherHopsAreJudgedAsBefore(t *testing.T) {
-	tbl := NewTable(30)
+	tbl := newTracedTable(30)
 	for r := 0; r < 40; r++ {
 		h8, h9 := tbl.GetOrCreate(8), tbl.GetOrCreate(9)
 		tbl.MarkRoundSentByType(8, 0, 2)
@@ -146,7 +146,7 @@ func TestDestinationVerdict_OtherHopsAreJudgedAsBefore(t *testing.T) {
 // mode the ICMP TTL probes the router answers are not the target's to lose,
 // and once the target answers one, they are.
 func TestDestinationVerdict_ProbeTypesTheTargetAnswers(t *testing.T) {
-	tbl := NewTable(30)
+	tbl := newTracedTable(30)
 	halfLossRounds(tbl, 5, 2)
 	h := tbl.Get(5)
 	if s, r := h.VerdictProbeCounts(); s != 4 || r != 2 {
@@ -198,7 +198,7 @@ func TestDestinationVerdict_NoTargetNodeFallsBackToTheHop(t *testing.T) {
 // stops being the destination's holds its own verdict as a hop of the path,
 // not the target's.
 func TestDestinationVerdict_HeldPerBasis(t *testing.T) {
-	tbl := NewTable(30)
+	tbl := newTracedTable(30)
 	halfLossRounds(tbl, 5, 40)
 	h := tbl.Get(5)
 	h.mu.Lock()
@@ -220,7 +220,7 @@ func TestDestinationVerdict_HeldPerBasis(t *testing.T) {
 // The destination moves: the old hop is judged as a hop of the path again,
 // the new one on the target.
 func TestDestinationVerdict_FollowsTheDestination(t *testing.T) {
-	tbl := NewTable(30)
+	tbl := newTracedTable(30)
 	halfLossRounds(tbl, 5, 1)
 	if !tbl.Get(5).destination {
 		t.Fatal("TTL 5 is not marked as the destination's hop")

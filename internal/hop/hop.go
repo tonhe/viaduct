@@ -6,8 +6,6 @@ import (
 	"net"
 	"sync"
 	"time"
-
-	"github.com/tonhe/viaduct/internal/dest"
 )
 
 // Hop holds the state for a single TTL hop.
@@ -914,8 +912,9 @@ type Table struct {
 	hops    map[int]*Hop
 	mu      sync.RWMutex
 
-	// dest follows which TTL is the destination's (destination.go).
-	dest dest.Tracker
+	// destTTL is the destination's TTL as the tracer gave it at the last
+	// round end, 0 while it has not placed the target (destination.go).
+	destTTL int
 }
 
 // NewTable creates a hop table with the given max hop limit.

@@ -66,7 +66,7 @@ func (m Model) onHopUpdate(msg HopUpdateMsg) (Model, tea.Cmd) {
 		return m, nil
 	}
 	s.probeCount++
-	s.table.NoteReply(r.TTL, r.IP, r.FlowID, kind, r.IsTarget)
+	s.table.NoteReply(r.TTL, r.IP, r.IsTarget)
 	if r.IsTarget {
 		s.targetHit = true
 		// The destination's TTL is the table's to say (hop.Table.TargetTTL);
@@ -138,7 +138,7 @@ func (m Model) onRoundEnd(msg RoundEndMsg) (Model, tea.Cmd) {
 		return m, nil
 	}
 	// The TTLs probes were sent to in the round being closed.
-	sentTo := CloseRound(s.table)
+	sentTo := CloseRound(s.table, msg.DestTTL)
 	// A round that closes with no row in the table sent nothing to any TTL
 	// (noSendNotice). A paused trace sends nothing on purpose.
 	if !m.paused && len(s.table.Snapshot()) == 0 {

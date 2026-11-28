@@ -24,9 +24,9 @@ func destinationTable() *hop.Table {
 	for r := 0; r < 40; r++ {
 		tbl.MarkRoundSentByType(1, 1, 2)
 		h.AddSample(net.ParseIP(router), time.Millisecond, 0, hop.KindICMPTTL)
-		tbl.NoteReply(1, net.ParseIP(router), 0, hop.KindICMPTTL, false)
+		tbl.NoteReply(1, net.ParseIP(router), false)
 		h.AddSample(target, time.Millisecond, r%2, hop.KindPrimary)
-		tbl.NoteReply(1, target, r%2, hop.KindPrimary, true)
+		tbl.NoteReply(1, target, true)
 		for _, n := range h.GetNodes() {
 			n.MarkEchoSent()
 			if !n.IsTarget() || r%2 == 0 {
@@ -34,7 +34,8 @@ func destinationTable() *hop.Table {
 			}
 		}
 		h.MarkRoundEnd()
-		tbl.EndRound()
+		tbl.EndRound(1) // the tracer places the target at TTL 1
+
 	}
 	return tbl
 }

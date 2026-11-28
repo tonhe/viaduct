@@ -44,3 +44,13 @@ func (t *Tracer) resetDestination() {
 	t.dest.Reset()
 	atomic.StoreInt32(&t.targetTTL, 0)
 }
+
+// DestinationTTL returns the destination's TTL as the tracer holds it, 0
+// while no round has placed the target or after the distance was forgotten
+// (resetDestination). The tracer changes it only when a round closes, before
+// OnRoundEnd is called, so a round-end callback that reads it gets the TTL
+// the round settled. The next round probes at least that far (Reach). Safe
+// to call from any goroutine.
+func (t *Tracer) DestinationTTL() int {
+	return t.dest.TTL()
+}

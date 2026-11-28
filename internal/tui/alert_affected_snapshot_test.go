@@ -28,7 +28,7 @@ func TestFindAffectedHop_WhileRoundsClose(t *testing.T) {
 			table.Get(ttl).GetNodes()[0].MarkEchoSent()
 		}
 	}
-	CloseRound(table)
+	CloseRound(table, 0)
 	// round sends one probe to each hop. Hop 1 answers. Hops 2 and 3 do not:
 	// the loss starts at hop 2 and the destination, hop 3, has the same.
 	round := func() {
@@ -36,7 +36,7 @@ func TestFindAffectedHop_WhileRoundsClose(t *testing.T) {
 			table.MarkRoundSentByType(ttl, 1, 0)
 		}
 		table.Get(1).AddSample(ips[1], time.Millisecond, 0, hop.KindICMPTTL)
-		CloseRound(table)
+		CloseRound(table, 0)
 	}
 	// After 100 rounds one more round moves a hop's loss by less than 0.01,
 	// far inside the 2 points FindAffectedHop allows between two hops.
