@@ -84,9 +84,11 @@ func TestDebugLog_RunOfSevenRounds_WritesFinalOnly(t *testing.T) {
 	}
 }
 
-// A reply that arrives between the close of round 10 and the exit is in the
-// final set, and the figures from before it are not written.
-func TestDebugLog_ReplyBeforeFinal_FinalShowsNewerFigures(t *testing.T) {
+// A reply that arrives between the close of round 10 and the exit is not in
+// the final set: its counts, like a snapshot's, are those of completed rounds,
+// echoes included (viaduct#266), as TTL-limited probes' always were. The set
+// is written once, as the final one.
+func TestDebugLog_ReplyAfterTheLastClose_FinalHasTheClosedFigures(t *testing.T) {
 	s, sink := debugSim()
 	for i := 0; i < 9; i++ {
 		s.round(3, true)
@@ -101,7 +103,7 @@ func TestDebugLog_ReplyBeforeFinal_FinalShowsNewerFigures(t *testing.T) {
 	want := []string{
 		"[192.0.2.1] final round=10 ttl=1 nodes=192.0.2.1 loss=0.0% kind=measured icmp-ttl=10/0 udp-ttl=20/0 echo=10/1 echo-counted=10/1 rate-limited=undetermined verdict-held=no verdict-probes=30/0",
 		"[192.0.2.1] final round=10 ttl=2 nodes=192.0.2.2 loss=0.0% kind=measured icmp-ttl=10/0 udp-ttl=20/0 echo=10/1 echo-counted=10/1 rate-limited=undetermined verdict-held=no verdict-probes=30/0",
-		"[192.0.2.1] final round=10 ttl=3 nodes=192.0.2.3 loss=0.0% kind=measured icmp-ttl=10/0 udp-ttl=20/0 echo=10/0 echo-counted=10/0 rate-limited=undetermined verdict-held=no verdict-probes=30/0",
+		"[192.0.2.1] final round=10 ttl=3 nodes=192.0.2.3 loss=0.0% kind=measured icmp-ttl=10/0 udp-ttl=20/0 echo=10/1 echo-counted=10/1 rate-limited=undetermined verdict-held=no verdict-probes=30/0",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %d hop lines, want %d:\n%s", len(got), len(want), strings.Join(got, "\n"))
