@@ -43,10 +43,12 @@ echo "Running coverage on $(floors | wc -l | tr -d ' ') gated packages..."
 echo
 
 # The loop reads from a file, not a pipe, so its counters are this shell's.
+# It reads on fd 3, so the commands in it (go test reads stdin) cannot take
+# the rest of the list.
 floors > "$TMP/floors"
 FAILED=0
 CHECKED=0
-while read -r pkg floor; do
+while read -r pkg floor <&3; do
   prof="$TMP/$(echo "$pkg" | tr / _).out"
   # Run tests with coverage on the single package.
   go test -coverprofile="$prof" "$pkg" > /dev/null 2>&1 || true
@@ -65,7 +67,7 @@ while read -r pkg floor; do
   else
     echo "  [ OK ] $pkg — $pct% (floor: $floor%)"
   fi
-done < "$TMP/floors"
+done 3< "$TMP/floors"
 
 echo
 if [ "$CHECKED" -eq 0 ]; then
