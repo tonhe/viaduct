@@ -95,7 +95,7 @@ func (t *Tracer) sendEchoes(snd probeSender, seq *int) {
 	}
 	budget := t.cfg.EchoBudget
 	if budget <= 0 {
-		budget = 64
+		budget = defaultEchoBudget
 	}
 	t.echo.mu.Lock()
 	targets := append([]EchoTarget(nil), t.echo.targets...)
