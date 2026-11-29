@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,10 +19,12 @@ const snapshotEvery = 10
 // cleared. Everything it writes is read from the hop table after the round
 // has been closed, so the figures are the ones the views show.
 //
-// A periodic snapshot is taken when its round closes and written when the
-// next round closes. If the run ends first, the final snapshot is written in
-// its place, so a run that ends on a snapshot round has one set of hop lines
-// for that round, labeled final.
+// A periodic snapshot is written when its round closes, so a run that is
+// killed or stalls right after it still has its hop lines on disk
+// (viaduct#205). At exit, Final writes the full final set, or, when no hop's
+// line has changed since the last snapshot set, one final line that points
+// to it: a run that ends on a snapshot round does not list the same figures
+// twice (viaduct#169).
 //
 // A nil *RoundDebug records nothing: that is the state without --debug-log.
 type RoundDebug struct {
@@ -39,9 +42,11 @@ type RoundDebug struct {
 	alert  string // the text of the alert that is raised, "" when none is
 	dest   int    // the destination's TTL when the previous round closed, 0 while unknown
 	prev   map[int]roundCounts
-	// held is the periodic snapshot of the last round closed, not yet
-	// written: the next round's close writes it, Final drops it.
-	held []string
+	// lastSnap is the hop lines of the last periodic snapshot, without
+	// their label and round, and lastSnapRound its round; Final compares
+	// against them.
+	lastSnap      []string
+	lastSnapRound int
 	// paused is true while the trace is paused. idle is set with it and
 	// stays set until a round that sent a probe closes: a round that sent
 	// nothing is not recorded while it is set (see SetPaused).
@@ -173,11 +178,6 @@ func (d *RoundDebug) RoundClosed(table *hop.Table, sentTo map[int]bool) {
 		d.idle = d.paused
 	}
 
-	// The run went on past the last snapshot round: its snapshot is not the
-	// final one, so it is written now.
-	d.write(d.held)
-	d.held = nil
-
 	d.rounds++
 	now := d.now()
 	took := now.Sub(d.last)
@@ -258,7 +258,8 @@ func (d *RoundDebug) RoundClosed(table *hop.Table, sentTo map[int]bool) {
 	d.logAlert()
 
 	if d.rounds%snapshotEvery == 0 {
-		d.held = d.snapshot("snapshot", table)
+		d.lastSnap, d.lastSnapRound = d.snapshot(table), d.rounds
+		d.writeSet("snapshot", d.lastSnap)
 	}
 }
 
@@ -296,31 +297,37 @@ func (d *RoundDebug) logAlert() {
 	d.alert = msg
 }
 
-// Final writes the snapshot taken when the run ends. It replaces a periodic
-// snapshot of the last round that has not been written yet: the final set has
-// that round's figures with any reply that arrived since.
+// Final writes the snapshot taken when the run ends: the full final set, or,
+// when every hop's line is the one the last periodic snapshot wrote, a single
+// line saying so (`final round=N hops=H same-as-snapshot-round=M`).
 func (d *RoundDebug) Final(table *hop.Table) {
 	if d == nil {
 		return
 	}
-	d.held = nil
-	d.write(d.snapshot("final", table))
+	lines := d.snapshot(table)
+	if len(lines) > 0 && slices.Equal(lines, d.lastSnap) {
+		d.printf("final round=%d hops=%d same-as-snapshot-round=%d", d.rounds, len(lines), d.lastSnapRound)
+		return
+	}
+	d.writeSet("final", lines)
 }
 
-// write writes hop lines to the log.
-func (d *RoundDebug) write(lines []string) {
+// writeSet writes a set of hop lines to the log, each with label and the
+// round number.
+func (d *RoundDebug) writeSet(label string, lines []string) {
 	for _, l := range lines {
-		d.printf("%s", l)
+		d.printf("%s round=%d %s", label, d.rounds, l)
 	}
 }
 
-// snapshot returns one line per hop in the table. A hop beyond the
+// snapshot returns one line per hop in the table, without the label and
+// round number writeSet puts in front of it. A hop beyond the
 // destination's TTL is marked beyond=yes: the views leave those hops out, and
 // the log lists them because they show a destination TTL that is wrong or has
 // moved. Counts are sent/lost over completed rounds. verdict-held says whether
 // the hop keeps an earlier verdict, and verdict-probes are the TTL-limited
 // probes that verdict was made from (the current ones unless it is held).
-func (d *RoundDebug) snapshot(label string, table *hop.Table) []string {
+func (d *RoundDebug) snapshot(table *hop.Table) []string {
 	var lines []string
 	target := table.TargetTTL()
 	for _, h := range table.Snapshot() {
@@ -345,8 +352,8 @@ func (d *RoundDebug) snapshot(label string, table *hop.Table) []string {
 			held = "yes"
 		}
 		verdictSent, verdictRecvd := h.VerdictProbeCounts()
-		line := fmt.Sprintf("%s round=%d ttl=%d nodes=%s loss=%s kind=%s %s echo=%d/%d echo-counted=%d/%d rate-limited=%s verdict-held=%s verdict-probes=%d/%d",
-			label, d.rounds, h.TTL, strings.Join(nodes, ","), hop.FormatLoss(pct, kind), kind, ttlProbes,
+		line := fmt.Sprintf("ttl=%d nodes=%s loss=%s kind=%s %s echo=%d/%d echo-counted=%d/%d rate-limited=%s verdict-held=%s verdict-probes=%d/%d",
+			h.TTL, strings.Join(nodes, ","), hop.FormatLoss(pct, kind), kind, ttlProbes,
 			echoSent, lost(echoSent, echoRecvd), countedSent, lost(countedSent, countedRecvd), h.RateLimitState(),
 			held, verdictSent, lost(verdictSent, verdictRecvd))
 		if target > 0 && h.TTL > target {
