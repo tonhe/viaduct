@@ -33,7 +33,7 @@ jobs:
         run: go test -run '^$' -fuzz="$FUZZ_TARGET" -fuzztime=5m "$FUZZ_PKG"
       - name: Upload crash corpus (if any)
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fuzz-crash-${{ matrix.target.name }}
           path: ${{ matrix.target.pkg }}/testdata/fuzz/
