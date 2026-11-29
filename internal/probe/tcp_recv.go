@@ -14,9 +14,10 @@ import (
 //     only; a raw "ip4:tcp" or "ip6:tcp" socket can send SYNs and never
 //     receives a segment.
 //   - Everywhere else: the raw socket the SYNs are sent on (tcp_recv_raw.go).
-//     Linux delivers a copy of every incoming TCP segment to it. The other
-//     BSDs are built this way too and are expected to receive nothing, as
-//     macOS did: TCP mode is not supported there.
+//     Linux delivers a copy of every incoming TCP segment to it.
+//   - FreeBSD, OpenBSD and NetBSD: none. Their kernels are expected to hand
+//     the raw socket nothing, as macOS's did, so the trace stops with an
+//     error that names the modes that work (viaduct#211).
 //
 // Sending is the same on every platform.
 

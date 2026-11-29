@@ -123,7 +123,7 @@ via -r google.com
 | Linux | the raw TCP socket the probes are sent on | Supported |
 | macOS | a packet capture (BPF) on the outgoing interface, because the macOS kernel does not hand TCP segments to raw sockets | Supported |
 | Windows | the raw TCP socket, with no Windows-specific handling | Not known: never run against a real network ([#182](https://github.com/tonhe/viaduct/issues/182)). If the destination shows as lost, use `-P udp` or `-P icmp` |
-| FreeBSD, OpenBSD, NetBSD | the raw TCP socket, which is not expected to receive them | Not supported: the destination shows as lost. Use `-P udp` or `-P icmp` |
+| FreeBSD, OpenBSD, NetBSD | nowhere: their kernels are not expected to hand TCP replies to the raw socket | Not supported: `-P tcp` stops at the start with an error that says so and suggests `-P udp` or `-P icmp` (since v0.4.0) |
 
 On macOS the capture needs a free `/dev/bpf*` device (one per target) and an interface type `via` knows: Ethernet, Wi-Fi, loopback and `utun`/`ipsec` tunnels. If it cannot be set up, `via` stops with an error that says why and suggests another mode, for example:
 
