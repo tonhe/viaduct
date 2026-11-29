@@ -13,7 +13,7 @@ permissions:
 concurrency: {group: agent-backlog, cancel-in-progress: false}
 jobs:
   backlog:
-    uses: tonhe/agent-loop/.github/workflows/backlog.yml@v1
+    uses: tonhe/agent-loop/.github/workflows/backlog.yml@v1.6.0
     with:
       loop_ref: v1
       owner_login: tonhe

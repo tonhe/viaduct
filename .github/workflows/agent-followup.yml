@@ -18,7 +18,7 @@ jobs:
   followup:
     # Reviews: react only to CodeRabbit. The sweep catches everything else.
     if: github.event_name != 'pull_request_review' || github.event.review.user.login == 'coderabbitai[bot]'
-    uses: tonhe/agent-loop/.github/workflows/followup.yml@v1
+    uses: tonhe/agent-loop/.github/workflows/followup.yml@v1.6.0
     with:
       loop_ref: v1
       pr: ${{ github.event.pull_request.number || github.event.inputs.pr || '' }}

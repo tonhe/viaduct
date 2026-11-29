@@ -27,7 +27,7 @@ concurrency:
 jobs:
   dev:
     if: github.event_name != 'issues' || github.event.label.name == 'agent:urgent'
-    uses: tonhe/agent-loop/.github/workflows/dev.yml@v1
+    uses: tonhe/agent-loop/.github/workflows/dev.yml@v1.6.0
     with:
       loop_ref: v1
       # A label event is always urgent; a dispatch runs in the mode it names. The nightly
