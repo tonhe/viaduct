@@ -64,4 +64,7 @@ type EchoSentMsg struct {
 	TargetIdx int
 	IP        net.IP
 	TTL       int
+	// SendID is the echo's send ID; the reply's Result.EchoSendID is the
+	// same, so the table can tell the two belong together.
+	SendID uint64
 }

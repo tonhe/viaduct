@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -923,6 +924,14 @@ type Table struct {
 	// destTTL is the destination's TTL as the tracer gave it at the last
 	// round end, 0 while it has not placed the target (destination.go).
 	destTTL int
+
+	// echoSendIDs hands out echo send IDs. resetEchoSendID is the last one
+	// handed out when ResetAll last ran, and uncountedEchoes the echoes sent
+	// since to nodes it had cleared: their replies are not counted
+	// (echo_reset.go).
+	echoSendIDs     atomic.Uint64
+	resetEchoSendID uint64
+	uncountedEchoes map[echoSend]struct{}
 }
 
 // NewTable creates a hop table with the given max hop limit.
@@ -1022,10 +1031,12 @@ func (t *Table) MaxTTLSeen() int {
 
 // ResetAll resets stats on all hops. The destination's TTL is kept: a reset
 // clears what was measured, not where the target is, and the tracer keeps
-// probing up to it.
+// probing up to it. An echo sent before the reset is not counted from here
+// on, and nor is its reply (NoteEchoSent, EchoReplyUncounted).
 func (t *Table) ResetAll() {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.resetEchoSendID = t.echoSendIDs.Load()
 	for _, h := range t.hops {
 		h.Reset()
 	}
