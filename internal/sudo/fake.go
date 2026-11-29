@@ -3,6 +3,7 @@ package sudo
 import (
 	"io"
 	"io/fs"
+	"os"
 	"os/user"
 	"strconv"
 	"sync"
@@ -36,7 +37,8 @@ func (r *FakeRun) Chowns() []Chown {
 
 // Fake makes this package act, until the test ends, as if via ran as root
 // under sudo for the user uid:gid named name, whose home in the user database
-// is home. Chowns are recorded, not made, and warnings are discarded. It is
+// is home. Files and directories owned by the test process count as that
+// user's. Chowns are recorded, not made, and warnings are discarded. It is
 // for tests in other packages; a test that calls it must not run in parallel.
 func Fake(t TB, name string, uid, gid int, home string) *FakeRun {
 	t.Helper()
@@ -47,20 +49,28 @@ func Fake(t TB, name string, uid, gid int, home string) *FakeRun {
 		"SUDO_USER": name,
 	}
 	u := &user.User{Uid: strconv.Itoa(uid), Gid: strconv.Itoa(gid), Username: name, HomeDir: home}
+	self := os.Getuid()
+	real := ownerOf
 	replace(t, seams{
 		goos:       "linux",
 		getenv:     func(k string) string { return env[k] },
 		geteuid:    func() int { return 0 },
 		lookupName: func(string) (*user.User, error) { return u, nil },
 		lookupID:   func(string) (*user.User, error) { return u, nil },
-		lchown: func(path string, uid, gid int) error {
+		fchown: func(_ *os.File, path string, uid, gid int) error {
 			run.mu.Lock()
 			defer run.mu.Unlock()
 			run.chowns = append(run.chowns, Chown{path, uid, gid})
 			return nil
 		},
-		ownerUID: ownerUID,
-		warnOut:  io.Discard,
+		ownerOf: func(fi fs.FileInfo) (ownership, bool) {
+			o, ok := real(fi)
+			if ok && o.uid == self {
+				o.uid, o.gid = uid, gid
+			}
+			return o, ok
+		},
+		warnOut: io.Discard,
 	})
 	return run
 }
@@ -73,18 +83,18 @@ type seams struct {
 	geteuid    func() int
 	lookupName func(string) (*user.User, error)
 	lookupID   func(string) (*user.User, error)
-	lchown     func(string, int, int) error
-	ownerUID   func(fs.FileInfo) (int, bool)
+	fchown     func(*os.File, string, int, int) error
+	ownerOf    func(fs.FileInfo) (ownership, bool)
 	warnOut    io.Writer
 }
 
 func snapshot() seams {
-	return seams{goos, getenv, geteuid, lookupName, lookupID, lchown, ownerUID, warnOut}
+	return seams{goos, getenv, geteuid, lookupName, lookupID, fchown, ownerOf, warnOut}
 }
 
 func set(s seams) {
-	goos, getenv, geteuid, lookupName, lookupID, lchown, ownerUID, warnOut =
-		s.goos, s.getenv, s.geteuid, s.lookupName, s.lookupID, s.lchown, s.ownerUID, s.warnOut
+	goos, getenv, geteuid, lookupName, lookupID, fchown, ownerOf, warnOut =
+		s.goos, s.getenv, s.geteuid, s.lookupName, s.lookupID, s.fchown, s.ownerOf, s.warnOut
 }
 
 // replace sets s, clears the record of printed warnings, and restores both

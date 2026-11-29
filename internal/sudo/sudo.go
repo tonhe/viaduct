@@ -11,11 +11,29 @@
 //   - MkdirAll, Create and Rewrite give the directories and files they create
 //     to SUDO_UID:SUDO_GID. Rewrite also gives back an existing file that is
 //     owned by root, for the config file via rewrites.
+//   - ReadFile reads the config file only if it is a plain file of the user's
+//     or root's.
 //
 // Without SUDO_UID and SUDO_GID, not running as root, or on Windows, every
 // function behaves as the os call it wraps. A lookup or chown that fails does
 // not stop the write: the file is written and owned by root, and a warning is
 // printed on stderr, once per kind of failure.
+//
+// # Root writing in the user's directories
+//
+// The user who ran sudo controls the directories these files go to, and may
+// be allowed to run nothing but via as root. So what root does there must not
+// hand them anything they could not have made themselves:
+//
+//   - Something is given to the user only when the directory it is created
+//     in is theirs, read from the opened directory (os.Root), so a symlink
+//     swapped in for the directory changes nothing.
+//   - A file is written to a new temporary file in that directory, given to
+//     the user through its descriptor, and renamed into place. A symlink or
+//     hard link that the user put at the path is replaced, never written
+//     through or chowned.
+//   - An existing symlink at the path is refused rather than replaced, so a
+//     config file kept in a dotfiles repository is not unlinked.
 package sudo
 
 import (
@@ -29,19 +47,29 @@ import (
 	"runtime"
 	"strconv"
 	"sync"
+	"sync/atomic"
 )
 
 // Seams. Tests replace them to simulate sudo without being root.
 var (
-	goos                 = runtime.GOOS
-	getenv               = os.Getenv
-	geteuid              = os.Geteuid
-	lookupName           = user.Lookup
-	lookupID             = user.LookupId
-	lchown               = os.Lchown
-	ownerUID             = fileOwnerUID // the uid that owns a file; false if not known
-	warnOut    io.Writer = os.Stderr
+	goos       = runtime.GOOS
+	getenv     = os.Getenv
+	geteuid    = os.Geteuid
+	lookupName = user.Lookup
+	lookupID   = user.LookupId
+	// fchown gives f to uid:gid. path is where f is, for the test record and
+	// the warning.
+	fchown = func(f *os.File, path string, uid, gid int) error { return f.Chown(uid, gid) }
+	// ownerOf reads who owns what fi describes; false if it is not known.
+	ownerOf           = fileOwner
+	warnOut io.Writer = os.Stderr
 )
+
+// ownership is who owns a file, and how many names it has.
+type ownership struct {
+	uid, gid int
+	nlink    uint64
+}
 
 // warnings records which kinds of warning have been printed.
 var warnings = struct {
@@ -113,28 +141,48 @@ func Home() (home string, ok bool) {
 	return u.HomeDir, true
 }
 
-// give hands path to the user who ran sudo. It does not follow a symlink.
-func give(inv invoker, path string) {
-	if err := lchown(path, inv.uid, inv.gid); err != nil {
-		warnOnce("chown", "sudo: %s could not be given to the user who ran sudo (%d:%d): %v; it stays owned by root", path, inv.uid, inv.gid, err)
+// give hands f, which is at path, to uid:gid, and warns once if it cannot.
+func give(f *os.File, path string, uid, gid int) {
+	if err := fchown(f, path, uid, gid); err != nil {
+		warnOnce("chown", "sudo: %s could not be given to the user who ran sudo (%d:%d): %v; it stays owned by root", path, uid, gid, err)
 	}
 }
 
-// exists reports whether path names something, without following a symlink.
-func exists(path string) bool {
-	_, err := os.Lstat(path)
-	return err == nil || !errors.Is(err, fs.ErrNotExist)
+// usersDir opens dir and reports whether the user who ran sudo owns it.
+func usersDir(inv invoker, dir string) (*os.Root, bool, error) {
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, false, err
+	}
+	fi, err := r.Stat(".")
+	if err != nil {
+		r.Close()
+		return nil, false, err
+	}
+	o, known := ownerOf(fi)
+	return r, known && o.uid == inv.uid, nil
+}
+
+// notTheUsers warns once that dir is not the user's, so what via writes there
+// stays root's.
+func notTheUsers(inv invoker, dir string) {
+	warnOnce("notyours", "sudo: %s does not belong to the user who ran sudo (uid %d); what via writes there stays owned by root", dir, inv.uid)
 }
 
 // MkdirAll is os.MkdirAll. Under sudo, each directory it creates is given to
-// the user who ran sudo; directories that existed are left alone.
+// the user who ran sudo when the directory it is made in is theirs;
+// directories that existed are left alone.
 func MkdirAll(dir string, perm os.FileMode) error {
 	inv, ok := current()
 	if !ok {
 		return os.MkdirAll(dir, perm)
 	}
-	var missing []string // from dir up to the first one that exists
-	for d := filepath.Clean(dir); !exists(d); {
+	dir = filepath.Clean(dir)
+	var missing []string // from dir up to the last one that does not exist
+	for d := dir; ; {
+		if _, err := os.Lstat(d); err == nil || !errors.Is(err, fs.ErrNotExist) {
+			break
+		}
 		missing = append(missing, d)
 		parent := filepath.Dir(d)
 		if parent == d {
@@ -142,11 +190,41 @@ func MkdirAll(dir string, perm os.FileMode) error {
 		}
 		d = parent
 	}
-	if err := os.MkdirAll(dir, perm); err != nil {
-		return err
+	if len(missing) == 0 {
+		return nil
+	}
+	base := filepath.Dir(missing[len(missing)-1])
+	r, theirs, err := usersDir(inv, base)
+	if err != nil {
+		return os.MkdirAll(dir, perm) // reports why, as without sudo
+	}
+	defer r.Close()
+	if !theirs {
+		notTheUsers(inv, base)
+		return os.MkdirAll(dir, perm)
 	}
 	for i := len(missing) - 1; i >= 0; i-- {
-		give(inv, missing[i])
+		rel, err := filepath.Rel(base, missing[i])
+		if err != nil {
+			return err
+		}
+		err = r.Mkdir(rel, perm)
+		if errors.Is(err, fs.ErrExist) {
+			continue // made by someone else meanwhile: left as it is
+		}
+		if err != nil {
+			return err
+		}
+		d, err := r.Open(rel)
+		if err != nil {
+			return err
+		}
+		// Given through its descriptor, and only if it is a directory: no
+		// file the user could link in at that name is chowned.
+		if fi, err := d.Stat(); err == nil && fi.IsDir() {
+			give(d, missing[i], inv.uid, inv.gid)
+		}
+		d.Close()
 	}
 	return nil
 }
@@ -163,24 +241,98 @@ func Rewrite(path string) (*os.File, error) {
 	return create(path, true)
 }
 
+// rootOwns reports whether root owns what fi describes.
+func rootOwns(fi fs.FileInfo) bool {
+	o, known := ownerOf(fi)
+	return known && o.uid == 0
+}
+
+// tmpSeq makes temporary names unique within the process.
+var tmpSeq atomic.Uint64
+
 func create(path string, fixRootOwned bool) (*os.File, error) {
 	inv, ok := current()
 	if !ok {
 		return os.Create(path)
 	}
-	fi, statErr := os.Lstat(path)
-	existed := statErr == nil || !errors.Is(statErr, fs.ErrNotExist)
-	f, err := os.Create(path)
+	dir, name := filepath.Split(path)
+	if dir == "" {
+		dir = "."
+	}
+	r, theirs, err := usersDir(inv, dir)
+	if err != nil {
+		return nil, &fs.PathError{Op: "open", Path: path, Err: err}
+	}
+	defer r.Close()
+
+	fi, err := r.Lstat(name)
+	existed := err == nil
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	if existed && !fi.Mode().IsRegular() {
+		return nil, &fs.PathError{Op: "open", Path: path, Err: errors.New("not a regular file; under sudo via does not write through it")}
+	}
+	if !theirs {
+		// Not the user's directory: written as root, as without sudo, but
+		// not through a symlink that leaves the directory.
+		notTheUsers(inv, filepath.Clean(dir))
+		return r.Create(name)
+	}
+
+	uid, gid, perm := inv.uid, inv.gid, os.FileMode(0o644)
+	if existed {
+		perm = fi.Mode().Perm()
+		giveBack := fixRootOwned && rootOwns(fi) // a root-owned file via rewrites
+		if o, known := ownerOf(fi); known && !giveBack {
+			uid, gid = o.uid, o.gid // keeps its owner
+		}
+	}
+	tmp := fmt.Sprintf(".%s.via-%d-%d.tmp", name, os.Getpid(), tmpSeq.Add(1))
+	f, err := r.OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case !existed:
-		give(inv, path)
-	case fixRootOwned && statErr == nil && fi.Mode().IsRegular():
-		if uid, known := ownerUID(fi); known && uid == 0 {
-			give(inv, path)
-		}
+	give(f, path, uid, gid)
+	if err := r.Rename(tmp, name); err != nil {
+		f.Close()
+		_ = r.Remove(tmp)
+		return nil, err
 	}
 	return f, nil
+}
+
+// ReadFile is os.ReadFile. Under sudo it reads path only if it is a regular
+// file with one name, owned by the user who ran sudo or by root: root does
+// not read, for that user, a file they could not have read themselves.
+func ReadFile(path string) ([]byte, error) {
+	inv, ok := current()
+	if !ok {
+		return os.ReadFile(path)
+	}
+	dir, name := filepath.Split(path)
+	if dir == "" {
+		dir = "."
+	}
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, &fs.PathError{Op: "open", Path: path, Err: err}
+	}
+	defer r.Close()
+	// os.Root does not follow a symlink out of dir; what is opened is then
+	// checked through its descriptor.
+	f, err := r.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	o, known := ownerOf(fi)
+	if !fi.Mode().IsRegular() || !known || o.nlink != 1 || (o.uid != inv.uid && o.uid != 0) {
+		return nil, &fs.PathError{Op: "open", Path: path, Err: errors.New("not a file of the user who ran sudo; under sudo via does not read it")}
+	}
+	return io.ReadAll(f)
 }

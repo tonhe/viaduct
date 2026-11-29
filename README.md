@@ -484,6 +484,8 @@ via -c 5 -o dot example.com | dot -Tsvg > path.svg
 - `~` in the table above is that user's home, looked up from `SUDO_USER` or `SUDO_UID`, not `$HOME`. On Linux, `sudo` sets `HOME` to root's.
 - The config file, an export from the TUI, and any directory `via` creates for them are owned by `SUDO_UID:SUDO_GID`.
 - A config file that root owns, left by an earlier `sudo via`, is given back to that user the next time settings are saved. Other files that already exist keep their owner.
+- A file or directory is given to the user only when the directory it is written in is theirs. In a directory that isn't theirs (an export started from a shared directory, for example) the file is written owned by root, with one warning.
+- A config file or export that is a symlink is not written through, and a config file that is a symlink, or has a second name, isn't read: the save fails, or `via` reports the config error at startup. Without `sudo` both work as before.
 - If the user can't be looked up, or a file can't be given to them, `via` writes the file anyway, owned by root, and prints one warning on stderr.
 - `XDG_CONFIG_HOME`, if `sudo` kept it, still chooses the directory.
 - `via` itself still runs as root.

@@ -13,44 +13,46 @@ import (
 	"testing"
 )
 
-// sim is a simulated run of via: its environment, its effective uid, the
-// user database, and the chowns it made.
+// sim is a simulated run of via as root under sudo: its environment, its
+// effective uid, the user database, who owns what, and the chowns it made.
+//
+// Ownership is the file's real owner, with the test process's uid standing
+// for alice's (501:20), except what rootOwned (root's) and othersOwned (uid
+// 777's) list: a base name, or an absolute path, which matches that file
+// however it was opened.
 type sim struct {
-	env      map[string]string
-	euid     int
-	goos     string
-	users    map[string]*user.User // by name
-	byID     map[string]*user.User // by uid
-	chowns   []Chown
-	chownErr error
-	owner    func(fs.FileInfo) (int, bool)
-	warn     bytes.Buffer
-	lookups  int
-}
-
-// alice is the user who ran sudo in these tests.
-func alice(home string) *user.User {
-	return &user.User{Uid: "501", Gid: "20", Username: "alice", HomeDir: home}
+	env         map[string]string
+	euid        int
+	goos        string
+	users       map[string]*user.User // by name
+	byID        map[string]*user.User // by uid
+	rootOwned   map[string]bool       // base names or paths root owns
+	othersOwned map[string]bool       // base names or paths uid 777 owns
+	chowns      []Chown
+	chownErr    error
+	warn        bytes.Buffer
+	lookups     int
 }
 
 // underSudo is a run as root under sudo for alice, whose home is home.
 func underSudo(home string) *sim {
-	a := alice(home)
+	a := &user.User{Uid: "501", Gid: "20", Username: "alice", HomeDir: home}
 	return &sim{
-		env:   map[string]string{"SUDO_UID": "501", "SUDO_GID": "20", "SUDO_USER": "alice", "HOME": "/var/root"},
-		euid:  0,
-		goos:  "linux",
-		users: map[string]*user.User{"alice": a},
-		byID:  map[string]*user.User{"501": a},
+		env:         map[string]string{"SUDO_UID": "501", "SUDO_GID": "20", "SUDO_USER": "alice", "HOME": "/var/root"},
+		goos:        "linux",
+		users:       map[string]*user.User{"alice": a},
+		byID:        map[string]*user.User{"501": a},
+		rootOwned:   map[string]bool{},
+		othersOwned: map[string]bool{},
 	}
 }
 
 func (s *sim) install(t *testing.T) {
 	t.Helper()
-	owner := s.owner
-	if owner == nil {
-		owner = func(fs.FileInfo) (int, bool) { return 501, true }
+	if runtime.GOOS == "windows" {
+		t.Skip("ownership is not known on Windows, where the package does nothing")
 	}
+	self := os.Getuid()
 	replace(t, seams{
 		goos:    s.goos,
 		getenv:  func(k string) string { return s.env[k] },
@@ -69,13 +71,68 @@ func (s *sim) install(t *testing.T) {
 			}
 			return nil, user.UnknownUserIdError(501)
 		},
-		lchown: func(path string, uid, gid int) error {
+		fchown: func(_ *os.File, path string, uid, gid int) error {
 			s.chowns = append(s.chowns, Chown{path, uid, gid})
 			return s.chownErr
 		},
-		ownerUID: owner,
-		warnOut:  &s.warn,
+		ownerOf: func(fi fs.FileInfo) (ownership, bool) {
+			o, ok := fileOwner(fi)
+			switch {
+			case !ok:
+			case listed(s.rootOwned, fi):
+				o.uid, o.gid = 0, 0
+			case listed(s.othersOwned, fi):
+				o.uid, o.gid = 777, 777
+			case o.uid == self:
+				o.uid, o.gid = 501, 20
+			}
+			return o, ok
+		},
+		warnOut: &s.warn,
 	})
+}
+
+// listed reports whether fi is named in set, by base name or by path.
+func listed(set map[string]bool, fi fs.FileInfo) bool {
+	for k := range set {
+		if k == fi.Name() {
+			return true
+		}
+		if filepath.IsAbs(k) {
+			if kfi, err := os.Lstat(k); err == nil && os.SameFile(kfi, fi) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// writeVia writes content through create (Create or Rewrite) as a caller would.
+func writeVia(t *testing.T, create func(string) (*os.File, error), path, content string) error {
+	t.Helper()
+	f, err := create(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.WriteString(content)
+	return err
 }
 
 func TestHome(t *testing.T) {
@@ -136,7 +193,8 @@ func TestHome_LookupFailureWarnsOnce(t *testing.T) {
 	}
 }
 
-// Without sudo nothing is looked up and nothing is chowned.
+// Without sudo nothing is looked up or chowned, and every call is the os
+// call it wraps: a symlink at the path is written through, as always.
 func TestNoSudo_NoChange(t *testing.T) {
 	s := underSudo("/home/alice")
 	delete(s.env, "SUDO_UID")
@@ -148,12 +206,22 @@ func TestNoSudo_NoChange(t *testing.T) {
 	if err := MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	target := filepath.Join(dir, "target")
+	writeFile(t, target, "old")
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
 	for _, create := range []func(string) (*os.File, error){Create, Rewrite} {
-		f, err := create(filepath.Join(dir, "f"))
-		if err != nil {
+		if err := writeVia(t, create, link, "new"); err != nil {
 			t.Fatal(err)
 		}
-		f.Close()
+	}
+	if got := readFile(t, target); got != "new" {
+		t.Errorf("target = %q, want it written through the symlink as without this package", got)
+	}
+	if b, err := ReadFile(link); err != nil || string(b) != "new" {
+		t.Errorf("ReadFile = %q, %v", b, err)
 	}
 	if _, ok := Home(); ok {
 		t.Error("Home() ok without sudo")
@@ -195,91 +263,191 @@ func TestMkdirAll_ChownsOnlyTheDirectoriesItCreates(t *testing.T) {
 	}
 }
 
-func TestCreate_ChownsANewFileOnly(t *testing.T) {
+// A directory made inside one that is not the user's stays root's.
+func TestMkdirAll_InADirectoryNotTheUsers(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "shared")
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := underSudo(root)
+	s.rootOwned[root] = true
+	s.install(t)
+	if err := MkdirAll(filepath.Join(root, "via"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.chowns) != 0 {
+		t.Errorf("chowns = %v, want none", s.chowns)
+	}
+	if !strings.Contains(s.warn.String(), "does not belong to the user") {
+		t.Errorf("warning = %q", s.warn.String())
+	}
+}
+
+func TestCreate_NewFileIsTheUsersAnExistingOneKeepsItsOwner(t *testing.T) {
 	dir := t.TempDir()
 	s := underSudo(dir)
-	s.owner = func(fs.FileInfo) (int, bool) { return 0, true } // every file looks root-owned
 	s.install(t)
 
 	path := filepath.Join(dir, "via-192.0.2.1.json")
-	f, err := Create(path)
-	if err != nil {
+	if err := writeVia(t, Create, path, "first"); err != nil {
 		t.Fatal(err)
 	}
-	f.Close()
+	if got := readFile(t, path); got != "first" {
+		t.Errorf("content = %q", got)
+	}
 	if want := []Chown{{path, 501, 20}}; !reflect.DeepEqual(s.chowns, want) {
 		t.Errorf("new file: chowns = %v, want %v", s.chowns, want)
 	}
 
-	// An export from an earlier run, root-owned, is overwritten and left
-	// as it is.
+	// An export from an earlier run, root-owned, is overwritten and stays
+	// root's.
+	s.rootOwned[filepath.Base(path)] = true
 	s.chowns = nil
-	f, err = Create(path)
-	if err != nil {
+	if err := writeVia(t, Create, path, "second"); err != nil {
 		t.Fatal(err)
 	}
-	f.Close()
-	if len(s.chowns) != 0 {
-		t.Errorf("existing file: chowns = %v, want none", s.chowns)
+	if got := readFile(t, path); got != "second" {
+		t.Errorf("content = %q", got)
+	}
+	if want := []Chown{{path, 0, 0}}; !reflect.DeepEqual(s.chowns, want) {
+		t.Errorf("existing root-owned file: chowns = %v, want %v (its owner kept)", s.chowns, want)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("%d entries in the directory, want 1: a temporary file was left", len(entries))
 	}
 }
 
-func TestRewrite_GivesBackARootOwnedFile(t *testing.T) {
+func TestRewrite_GivesBackARootOwnedFileOnly(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		owner int
-		want  bool
+		owner func(*sim)
+		want  Chown
 	}{
-		{"owned by root", 0, true},
-		{"owned by the user", 501, false},
-		{"owned by someone else", 777, false},
+		{"owned by root", func(s *sim) { s.rootOwned["config.toml"] = true }, Chown{"", 501, 20}},
+		{"owned by the user", func(*sim) {}, Chown{"", 501, 20}},
+		{"owned by someone else", func(s *sim) { s.othersOwned["config.toml"] = true }, Chown{"", 777, 777}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "config.toml")
-			if err := os.WriteFile(path, []byte("old"), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			writeFile(t, path, "old")
 			s := underSudo(dir)
-			s.owner = func(fs.FileInfo) (int, bool) { return tc.owner, true }
+			tc.owner(s)
 			s.install(t)
-			f, err := Rewrite(path)
-			if err != nil {
+			if err := writeVia(t, Rewrite, path, "new"); err != nil {
 				t.Fatal(err)
 			}
-			f.Close()
-			if got := len(s.chowns) == 1; got != tc.want {
-				t.Errorf("chowned = %v (%v), want %v", got, s.chowns, tc.want)
+			want := tc.want
+			want.Path = path
+			if !reflect.DeepEqual(s.chowns, []Chown{want}) {
+				t.Errorf("chowns = %v, want [%v]", s.chowns, want)
+			}
+			if got := readFile(t, path); got != "new" {
+				t.Errorf("content = %q", got)
 			}
 		})
 	}
 }
 
-// A symlink where the config file goes is not a root-owned config file: it
-// is not chowned, and nothing it points to is.
-func TestRewrite_LeavesASymlinkAlone(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("symlinks need privileges on Windows")
-	}
+// A hard link the user put at the config path, to a file root owns, is
+// replaced: the linked file is neither written nor chowned.
+func TestRewrite_HardLinkAtThePathIsReplaced(t *testing.T) {
 	dir := t.TempDir()
-	target := filepath.Join(dir, "elsewhere")
-	if err := os.WriteFile(target, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	victim := filepath.Join(t.TempDir(), "sudoers")
+	writeFile(t, victim, "root only")
 	path := filepath.Join(dir, "config.toml")
-	if err := os.Symlink(target, path); err != nil {
-		t.Fatal(err)
+	if err := os.Link(victim, path); err != nil {
+		t.Skipf("hard links not supported here: %v", err)
 	}
 	s := underSudo(dir)
-	s.owner = func(fs.FileInfo) (int, bool) { return 0, true }
+	s.rootOwned["config.toml"] = true // the link looks root-owned
 	s.install(t)
-	f, err := Rewrite(path)
-	if err != nil {
+	if err := writeVia(t, Rewrite, path, "theme = \"x\""); err != nil {
 		t.Fatal(err)
 	}
-	f.Close()
+	if got := readFile(t, victim); got != "root only" {
+		t.Errorf("the linked file was written: %q", got)
+	}
+	if got := readFile(t, path); got != "theme = \"x\"" {
+		t.Errorf("config = %q", got)
+	}
+	if want := []Chown{{path, 501, 20}}; !reflect.DeepEqual(s.chowns, want) {
+		t.Errorf("chowns = %v, want %v (the new file only)", s.chowns, want)
+	}
+}
+
+// A symlink at the path is refused, and nothing it points to is touched.
+func TestCreate_SymlinkAtThePathIsRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		create func(string) (*os.File, error)
+	}{{"Create", Create}, {"Rewrite", Rewrite}} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			target := filepath.Join(t.TempDir(), "elsewhere")
+			writeFile(t, target, "kept")
+			path := filepath.Join(dir, "config.toml")
+			if err := os.Symlink(target, path); err != nil {
+				t.Fatal(err)
+			}
+			s := underSudo(dir)
+			s.install(t)
+			if err := writeVia(t, tc.create, path, "new"); err == nil {
+				t.Fatal("wrote through a symlink under sudo")
+			}
+			if got := readFile(t, target); got != "kept" {
+				t.Errorf("symlink target = %q, want it untouched", got)
+			}
+			if fi, err := os.Lstat(path); err != nil || fi.Mode()&fs.ModeSymlink == 0 {
+				t.Errorf("the symlink was replaced: %v, %v", fi, err)
+			}
+			if len(s.chowns) != 0 {
+				t.Errorf("chowns = %v, want none", s.chowns)
+			}
+		})
+	}
+}
+
+// A file in a directory that is not the user's is written as root, and not
+// given to them: via must not make the user an owner where they could not
+// have made the file.
+func TestCreate_InADirectoryNotTheUsers(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "profile.d")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := underSudo(t.TempDir())
+	s.rootOwned[dir] = true
+	s.install(t)
+	path := filepath.Join(dir, "via-x.sh")
+	if err := writeVia(t, Create, path, "{}"); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, path); got != "{}" {
+		t.Errorf("content = %q", got)
+	}
 	if len(s.chowns) != 0 {
 		t.Errorf("chowns = %v, want none", s.chowns)
+	}
+	if !strings.Contains(s.warn.String(), "does not belong to the user") {
+		t.Errorf("warning = %q", s.warn.String())
+	}
+}
+
+// A relative path is resolved from the working directory, as os.Create does.
+func TestCreate_RelativePath(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	s := underSudo(dir)
+	s.install(t)
+	if err := writeVia(t, Create, "via-x.json", "{}"); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, filepath.Join(dir, "via-x.json")); got != "{}" {
+		t.Errorf("content = %q", got)
+	}
+	if want := []Chown{{"via-x.json", 501, 20}}; !reflect.DeepEqual(s.chowns, want) {
+		t.Errorf("chowns = %v, want %v", s.chowns, want)
 	}
 }
 
@@ -295,16 +463,11 @@ func TestChownFailure_FileWrittenAndWarnedOnce(t *testing.T) {
 		t.Fatalf("MkdirAll: %v", err)
 	}
 	for _, name := range []string{"one.json", "two.json"} {
-		f, err := Create(filepath.Join(sub, name))
-		if err != nil {
+		if err := writeVia(t, Create, filepath.Join(sub, name), "{}"); err != nil {
 			t.Fatalf("Create %s: %v", name, err)
 		}
-		if _, err := f.WriteString("{}"); err != nil {
-			t.Fatal(err)
-		}
-		f.Close()
-		if b, err := os.ReadFile(filepath.Join(sub, name)); err != nil || string(b) != "{}" {
-			t.Errorf("%s = %q, %v; want it written", name, b, err)
+		if got := readFile(t, filepath.Join(sub, name)); got != "{}" {
+			t.Errorf("%s = %q, want it written", name, got)
 		}
 	}
 	if len(s.chowns) != 3 {
@@ -318,41 +481,94 @@ func TestChownFailure_FileWrittenAndWarnedOnce(t *testing.T) {
 	}
 }
 
-// The real owner lookup reads the uid of a file this test wrote.
-func TestFileOwnerUID(t *testing.T) {
+func TestReadFile_UnderSudo(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, s *sim, path string)
+		ok    bool
+	}{
+		{"the user's file", func(*testing.T, *sim, string) {}, true},
+		{"root's file", func(_ *testing.T, s *sim, _ string) { s.rootOwned["config.toml"] = true }, true},
+		{"someone else's file", func(_ *testing.T, s *sim, _ string) { s.othersOwned["config.toml"] = true }, false},
+		{"a file with a second name", func(t *testing.T, _ *sim, path string) {
+			if err := os.Link(path, path+".other"); err != nil {
+				t.Skipf("hard links not supported here: %v", err)
+			}
+		}, false},
+		{"a symlink", func(t *testing.T, _ *sim, path string) {
+			target := filepath.Join(t.TempDir(), "secret")
+			writeFile(t, target, "theme = \"x\"")
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, path); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "config.toml")
+			writeFile(t, path, "theme = \"x\"")
+			s := underSudo(dir)
+			tc.setup(t, s, path)
+			s.install(t)
+			b, err := ReadFile(path)
+			if ok := err == nil; ok != tc.ok {
+				t.Fatalf("ReadFile = %q, %v; want ok=%v", b, err, tc.ok)
+			}
+			if tc.ok && string(b) != "theme = \"x\"" {
+				t.Errorf("ReadFile = %q", b)
+			}
+		})
+	}
+}
+
+func TestReadFile_MissingIsNotExist(t *testing.T) {
+	dir := t.TempDir()
+	s := underSudo(dir)
+	s.install(t)
+	for _, path := range []string{filepath.Join(dir, "config.toml"), filepath.Join(dir, "no", "config.toml")} {
+		if _, err := ReadFile(path); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("ReadFile(%s) = %v, want an error that is fs.ErrNotExist", path, err)
+		}
+	}
+}
+
+// The real owner lookup reads the uid and gid of a file this test wrote.
+func TestFileOwner(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		if _, ok := fileOwnerUID(nil); ok {
+		if _, ok := fileOwner(nil); ok {
 			t.Error("owner known on Windows")
 		}
 		return
 	}
 	path := filepath.Join(t.TempDir(), "f")
-	if err := os.WriteFile(path, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, "")
 	fi, err := os.Lstat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	uid, ok := fileOwnerUID(fi)
-	if !ok || uid != os.Getuid() {
-		t.Errorf("fileOwnerUID = %d, %v; want %d, true", uid, ok, os.Getuid())
+	o, ok := fileOwner(fi)
+	if !ok || o.uid != os.Getuid() || o.nlink != 1 {
+		t.Errorf("fileOwner = %+v, %v; want uid %d, one link", o, ok, os.Getuid())
 	}
 }
 
 // Fake, for other packages' tests: Home and the chowns it records.
 func TestFake(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("ownership is not known on Windows")
+	}
 	home := t.TempDir()
 	run := Fake(t, "alice", 501, 20, home)
 	if got, ok := Home(); !ok || got != home {
 		t.Errorf("Home() = %q, %v; want %q, true", got, ok, home)
 	}
 	path := filepath.Join(home, "f")
-	f, err := Create(path)
-	if err != nil {
+	if err := writeVia(t, Create, path, "x"); err != nil {
 		t.Fatal(err)
 	}
-	f.Close()
 	if want := []Chown{{path, 501, 20}}; !reflect.DeepEqual(run.Chowns(), want) {
 		t.Errorf("Chowns() = %v, want %v", run.Chowns(), want)
 	}

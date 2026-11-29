@@ -1,7 +1,9 @@
 package config
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -87,8 +89,9 @@ func configPath() string {
 // on stderr once per run.
 func Load() (*Config, error) {
 	path := configPath()
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
+	// Under sudo, read only a plain file of the invoking user's (viaduct#187).
+	data, err := sudo.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
 		return Default(), nil
 	}
 	if err != nil {

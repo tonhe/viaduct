@@ -65,3 +65,28 @@ func TestConfigDir_UnderSudoKeepsXDG(t *testing.T) {
 		t.Errorf("configDir() = %q, want %q", got, want)
 	}
 }
+
+// Under sudo, a config file that is a symlink is not read: root does not
+// read, for the user, a file they may not be able to read themselves.
+func TestLoad_UnderSudoDoesNotReadThroughASymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sudo is Linux and macOS only")
+	}
+	home := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", "")
+	dir := filepath.Join(home, ".config", "via")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "elsewhere.toml")
+	if err := os.WriteFile(target, []byte("theme = \"tokyo-night\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(dir, "config.toml")); err != nil {
+		t.Fatal(err)
+	}
+	sudo.Fake(t, "alice", 501, 20, home)
+	if c, err := Load(); err == nil {
+		t.Fatalf("Load read through a symlink under sudo: theme %q", c.Theme)
+	}
+}

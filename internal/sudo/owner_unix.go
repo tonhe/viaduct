@@ -7,11 +7,11 @@ import (
 	"syscall"
 )
 
-// fileOwnerUID returns the uid that owns the file fi describes.
-func fileOwnerUID(fi fs.FileInfo) (int, bool) {
+// fileOwner returns who owns the file fi describes, and its link count.
+func fileOwner(fi fs.FileInfo) (ownership, bool) {
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !ok {
-		return 0, false
+		return ownership{}, false
 	}
-	return int(st.Uid), true
+	return ownership{uid: int(st.Uid), gid: int(st.Gid), nlink: uint64(st.Nlink)}, true
 }
