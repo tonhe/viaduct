@@ -61,8 +61,11 @@ var (
 	// the warning.
 	fchown = func(f *os.File, path string, uid, gid int) error { return f.Chown(uid, gid) }
 	// ownerOf reads who owns what fi describes; false if it is not known.
-	ownerOf           = fileOwner
-	warnOut io.Writer = os.Stderr
+	ownerOf = fileOwner
+	// afterMkdir runs between MkdirAll's Mkdir and its Open of the new
+	// directory, so a test can swap something else in there.
+	afterMkdir           = func(path string) {}
+	warnOut    io.Writer = os.Stderr
 )
 
 // ownership is who owns a file, and how many names it has.
@@ -148,26 +151,51 @@ func give(f *os.File, path string, uid, gid int) {
 	}
 }
 
-// usersDir opens dir and reports whether the user who ran sudo owns it.
+// usersDir opens dir and reports whether it is the user's to write in:
+// owned by the user who ran sudo, or owned by root inside a directory of the
+// user's. Only root can have made the second kind there, as an earlier
+// `sudo via` made ~/.config/via before viaduct#187, and the user could rename
+// or replace it. dir is opened inside its parent (os.Root), and both owners
+// are read from the opened directories, so a symlink swapped in for either
+// changes nothing.
 func usersDir(inv invoker, dir string) (*os.Root, bool, error) {
-	r, err := os.OpenRoot(dir)
+	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, false, err
 	}
-	fi, err := r.Stat(".")
+	parentDir, base := filepath.Dir(abs), filepath.Base(abs)
+	if parentDir == abs {
+		r, err := os.OpenRoot(abs) // the filesystem root is never the user's
+		return r, false, err
+	}
+	parent, err := os.OpenRoot(parentDir)
+	if err != nil {
+		return nil, false, err
+	}
+	defer parent.Close()
+	r, err := parent.OpenRoot(base)
+	if err != nil {
+		return nil, false, err
+	}
+	dfi, err := r.Stat(".")
 	if err != nil {
 		r.Close()
 		return nil, false, err
 	}
-	o, known := ownerOf(fi)
-	return r, known && o.uid == inv.uid, nil
+	pfi, err := parent.Stat(".")
+	if err != nil {
+		r.Close()
+		return nil, false, err
+	}
+	d, dok := ownerOf(dfi)
+	pa, pok := ownerOf(pfi)
+	theirs := dok && (d.uid == inv.uid || (d.uid == 0 && pok && pa.uid == inv.uid))
+	return r, theirs, nil
 }
 
-// notTheUsers warns once that dir is not the user's, so what via writes there
-// stays root's.
-func notTheUsers(inv invoker, dir string) {
-	warnOnce("notyours", "sudo: %s does not belong to the user who ran sudo (uid %d); what via writes there stays owned by root", dir, inv.uid)
-}
+// errNotTheUsers is why via does not write or read in a directory that is not
+// the user's under sudo: root would do there what the user could not.
+var errNotTheUsers = errors.New("the directory does not belong to the user who ran sudo; under sudo via does not write or read there")
 
 // MkdirAll is os.MkdirAll. Under sudo, each directory it creates is given to
 // the user who ran sudo when the directory it is made in is theirs;
@@ -196,12 +224,11 @@ func MkdirAll(dir string, perm os.FileMode) error {
 	base := filepath.Dir(missing[len(missing)-1])
 	r, theirs, err := usersDir(inv, base)
 	if err != nil {
-		return os.MkdirAll(dir, perm) // reports why, as without sudo
+		return &fs.PathError{Op: "mkdir", Path: dir, Err: err}
 	}
 	defer r.Close()
 	if !theirs {
-		notTheUsers(inv, base)
-		return os.MkdirAll(dir, perm)
+		return &fs.PathError{Op: "mkdir", Path: dir, Err: errNotTheUsers}
 	}
 	for i := len(missing) - 1; i >= 0; i-- {
 		rel, err := filepath.Rel(base, missing[i])
@@ -215,14 +242,19 @@ func MkdirAll(dir string, perm os.FileMode) error {
 		if err != nil {
 			return err
 		}
+		afterMkdir(missing[i])
 		d, err := r.Open(rel)
 		if err != nil {
 			return err
 		}
-		// Given through its descriptor, and only if it is a directory: no
-		// file the user could link in at that name is chowned.
+		// Given through its descriptor, and only if it is an empty
+		// directory, as the one just made is: no file the user could link
+		// in at that name, and no directory with something in it that they
+		// could swap in, is chowned.
 		if fi, err := d.Stat(); err == nil && fi.IsDir() {
-			give(d, missing[i], inv.uid, inv.gid)
+			if _, err := d.Readdirnames(1); errors.Is(err, io.EOF) {
+				give(d, missing[i], inv.uid, inv.gid)
+			}
 		}
 		d.Close()
 	}
@@ -274,10 +306,7 @@ func create(path string, fixRootOwned bool) (*os.File, error) {
 		return nil, &fs.PathError{Op: "open", Path: path, Err: errors.New("not a regular file; under sudo via does not write through it")}
 	}
 	if !theirs {
-		// Not the user's directory: written as root, as without sudo, but
-		// not through a symlink that leaves the directory.
-		notTheUsers(inv, filepath.Clean(dir))
-		return r.Create(name)
+		return nil, &fs.PathError{Op: "open", Path: path, Err: errNotTheUsers}
 	}
 
 	uid, gid, perm := inv.uid, inv.gid, os.FileMode(0o644)
@@ -302,9 +331,11 @@ func create(path string, fixRootOwned bool) (*os.File, error) {
 	return f, nil
 }
 
-// ReadFile is os.ReadFile. Under sudo it reads path only if it is a regular
-// file with one name, owned by the user who ran sudo or by root: root does
-// not read, for that user, a file they could not have read themselves.
+// ReadFile is os.ReadFile. Under sudo it reads path only if it is in a
+// directory of the user's (see usersDir) and is a regular file with one name,
+// owned by the user who ran sudo or by root: root does not read, for that
+// user, a file they could not have read themselves. A missing file is
+// reported as fs.ErrNotExist wherever it is.
 func ReadFile(path string) ([]byte, error) {
 	inv, ok := current()
 	if !ok {
@@ -314,11 +345,17 @@ func ReadFile(path string) ([]byte, error) {
 	if dir == "" {
 		dir = "."
 	}
-	r, err := os.OpenRoot(dir)
+	r, theirs, err := usersDir(inv, dir)
 	if err != nil {
 		return nil, &fs.PathError{Op: "open", Path: path, Err: err}
 	}
 	defer r.Close()
+	if !theirs {
+		if _, err := r.Lstat(name); errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		return nil, &fs.PathError{Op: "open", Path: path, Err: errNotTheUsers}
+	}
 	// os.Root does not follow a symlink out of dir; what is opened is then
 	// checked through its descriptor.
 	f, err := r.Open(name)

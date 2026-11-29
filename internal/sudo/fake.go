@@ -38,8 +38,9 @@ func (r *FakeRun) Chowns() []Chown {
 // Fake makes this package act, until the test ends, as if via ran as root
 // under sudo for the user uid:gid named name, whose home in the user database
 // is home. Files and directories owned by the test process count as that
-// user's. Chowns are recorded, not made, and warnings are discarded. It is
-// for tests in other packages; a test that calls it must not run in parallel.
+// user's, and so does every file where the host does not report owners.
+// Chowns are recorded, not made, and warnings are discarded. It is for tests
+// in other packages; a test that calls it must not run in parallel.
 func Fake(t TB, name string, uid, gid int, home string) *FakeRun {
 	t.Helper()
 	run := &FakeRun{}
@@ -65,7 +66,13 @@ func Fake(t TB, name string, uid, gid int, home string) *FakeRun {
 		},
 		ownerOf: func(fi fs.FileInfo) (ownership, bool) {
 			o, ok := real(fi)
-			if ok && o.uid == self {
+			if !ok {
+				// The host does not say who owns files (Windows): count
+				// every file as the faked user's, so a test does not
+				// depend on the host OS.
+				return ownership{uid: uid, gid: gid, nlink: 1}, true
+			}
+			if o.uid == self {
 				o.uid, o.gid = uid, gid
 			}
 			return o, ok

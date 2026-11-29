@@ -263,23 +263,47 @@ func TestMkdirAll_ChownsOnlyTheDirectoriesItCreates(t *testing.T) {
 	}
 }
 
-// A directory made inside one that is not the user's stays root's.
-func TestMkdirAll_InADirectoryNotTheUsers(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "shared")
-	if err := os.Mkdir(root, 0o755); err != nil {
+// A directory is not made inside one that is not the user's.
+func TestMkdirAll_InADirectoryNotTheUsersIsRefused(t *testing.T) {
+	sys := filepath.Join(t.TempDir(), "etc")
+	root := filepath.Join(sys, "shared")
+	if err := os.MkdirAll(root, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	s := underSudo(root)
+	s.rootOwned[sys] = true
 	s.rootOwned[root] = true
 	s.install(t)
-	if err := MkdirAll(filepath.Join(root, "via"), 0o755); err != nil {
-		t.Fatal(err)
+	dir := filepath.Join(root, "via")
+	if err := MkdirAll(dir, 0o755); !errors.Is(err, errNotTheUsers) {
+		t.Errorf("MkdirAll = %v, want errNotTheUsers", err)
+	}
+	if _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("%s was created: %v", dir, err)
 	}
 	if len(s.chowns) != 0 {
 		t.Errorf("chowns = %v, want none", s.chowns)
 	}
-	if !strings.Contains(s.warn.String(), "does not belong to the user") {
-		t.Errorf("warning = %q", s.warn.String())
+}
+
+// A directory with something in it at a name MkdirAll just made is not the
+// one it made, and is not chowned. (Run as the directory MkdirAll finds
+// there when it opens it; here, made before Mkdir so that Mkdir reports it
+// exists.)
+func TestMkdirAll_ExistingDirectoryIsLeftAlone(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "via")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "config.toml"), "")
+	s := underSudo(root)
+	s.install(t)
+	if err := MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if want := []Chown{{filepath.Join(dir, "sub"), 501, 20}}; !reflect.DeepEqual(s.chowns, want) {
+		t.Errorf("chowns = %v, want %v (the new directory only)", s.chowns, want)
 	}
 }
 
@@ -408,29 +432,58 @@ func TestCreate_SymlinkAtThePathIsRefused(t *testing.T) {
 	}
 }
 
-// A file in a directory that is not the user's is written as root, and not
-// given to them: via must not make the user an owner where they could not
-// have made the file.
-func TestCreate_InADirectoryNotTheUsers(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "profile.d")
-	if err := os.Mkdir(dir, 0o755); err != nil {
+// A directory that is not the user's, and is not root's inside one of the
+// user's, is not written in under sudo: root would make a file there that
+// the user could not, for example through a symlinked ~/.config/via or an
+// export name with ../ in it (viaduct#45).
+func TestCreate_InADirectoryNotTheUsersIsRefused(t *testing.T) {
+	sys := filepath.Join(t.TempDir(), "etc")
+	dir := filepath.Join(sys, "profile.d")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	s := underSudo(t.TempDir())
+	s.rootOwned[sys] = true
 	s.rootOwned[dir] = true
 	s.install(t)
-	path := filepath.Join(dir, "via-x.sh")
-	if err := writeVia(t, Create, path, "{}"); err != nil {
-		t.Fatal(err)
-	}
-	if got := readFile(t, path); got != "{}" {
-		t.Errorf("content = %q", got)
+	for _, create := range []func(string) (*os.File, error){Create, Rewrite} {
+		path := filepath.Join(dir, "via-x.sh")
+		if err := writeVia(t, create, path, "{}"); !errors.Is(err, errNotTheUsers) {
+			t.Errorf("write = %v, want errNotTheUsers", err)
+		}
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s was created: %v", path, err)
+		}
 	}
 	if len(s.chowns) != 0 {
 		t.Errorf("chowns = %v, want none", s.chowns)
 	}
-	if !strings.Contains(s.warn.String(), "does not belong to the user") {
-		t.Errorf("warning = %q", s.warn.String())
+}
+
+// A root-owned directory inside one of the user's, such as the ~/.config/via
+// an earlier `sudo via` made, is written in, and the config file in it is
+// given back (the case viaduct#187 is about). The directory itself is left
+// as it is.
+func TestRewrite_InARootOwnedDirectoryOfTheUsers(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, "via")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "config.toml")
+	writeFile(t, path, "old")
+	s := underSudo(home)
+	s.rootOwned[dir] = true
+	s.rootOwned[path] = true
+	s.install(t)
+	if err := writeVia(t, Rewrite, path, "new"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []Chown{{path, 501, 20}}; !reflect.DeepEqual(s.chowns, want) {
+		t.Errorf("chowns = %v, want %v", s.chowns, want)
+	}
+	if b, err := ReadFile(path); err != nil || string(b) != "new" {
+		t.Errorf("ReadFile = %q, %v", b, err)
 	}
 }
 
@@ -568,6 +621,75 @@ func TestFake(t *testing.T) {
 	path := filepath.Join(home, "f")
 	if err := writeVia(t, Create, path, "x"); err != nil {
 		t.Fatal(err)
+	}
+	if want := []Chown{{path, 501, 20}}; !reflect.DeepEqual(run.Chowns(), want) {
+		t.Errorf("Chowns() = %v, want %v", run.Chowns(), want)
+	}
+}
+
+// A directory with something in it, swapped in for the one MkdirAll just
+// made, is not chowned.
+func TestMkdirAll_DirectorySwappedInIsNotChowned(t *testing.T) {
+	root := t.TempDir()
+	s := underSudo(root)
+	s.install(t)
+	elsewhere := filepath.Join(t.TempDir(), "full")
+	if err := os.Mkdir(elsewhere, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(elsewhere, "secret"), "")
+	old := afterMkdir
+	t.Cleanup(func() { afterMkdir = old })
+	afterMkdir = func(path string) {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(elsewhere, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := MkdirAll(filepath.Join(root, "via"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.chowns) != 0 {
+		t.Errorf("chowns = %v, want none", s.chowns)
+	}
+}
+
+// Under sudo a config in a directory that is not the user's is not read,
+// and a missing one there is reported missing.
+func TestReadFile_InADirectoryNotTheUsers(t *testing.T) {
+	sys := filepath.Join(t.TempDir(), "etc")
+	dir := filepath.Join(sys, "app")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "config.toml")
+	writeFile(t, path, "secret = 1")
+	s := underSudo(t.TempDir())
+	s.rootOwned[sys] = true
+	s.rootOwned[dir] = true
+	s.rootOwned[path] = true
+	s.install(t)
+	if b, err := ReadFile(path); !errors.Is(err, errNotTheUsers) {
+		t.Errorf("ReadFile = %q, %v; want errNotTheUsers", b, err)
+	}
+	if _, err := ReadFile(filepath.Join(dir, "missing.toml")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("missing file: %v, want fs.ErrNotExist", err)
+	}
+}
+
+// Fake does not depend on the host reporting owners: where it cannot (as on
+// Windows), every file counts as the faked user's.
+func TestFake_HostWithoutOwners(t *testing.T) {
+	old := ownerOf
+	ownerOf = func(fs.FileInfo) (ownership, bool) { return ownership{}, false }
+	t.Cleanup(func() { ownerOf = old })
+	dir := t.TempDir()
+	run := Fake(t, "alice", 501, 20, dir)
+	path := filepath.Join(dir, "via-x.json")
+	if err := writeVia(t, Create, path, "{}"); err != nil {
+		t.Fatalf("Create under Fake with no owner information: %v", err)
 	}
 	if want := []Chown{{path, 501, 20}}; !reflect.DeepEqual(run.Chowns(), want) {
 		t.Errorf("Chowns() = %v, want %v", run.Chowns(), want)
