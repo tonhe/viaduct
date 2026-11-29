@@ -393,6 +393,9 @@ func (t *Tracer) SetOnRoundEnd(f func()) { t.OnRoundEnd = f }
 // OnRoundEnd, if set, is called when a round's replies have been waited for.
 // It runs continuously (like mtr) until the context is cancelled.
 // The protocol is determined by cfg.Protocol (ICMP, UDP, or TCP).
+//
+// Run returns only after every listener it started has returned, so nothing
+// is sent on results once Run has returned (viaduct#231).
 func (t *Tracer) Run(ctx context.Context, results chan<- Result) error {
 	// ICMP listen socket — receives responses for all protocol modes, and
 	// sends the ICMP TTL probes. Bound to the trace's source address
@@ -401,10 +404,29 @@ func (t *Tracer) Run(ctx context.Context, results chan<- Result) error {
 	if err != nil {
 		return fmt.Errorf("raw socket permission denied: %w", err)
 	}
-	defer conn.Close()
+	return t.runListening(ctx, conn, conn, results)
+}
 
+// runListening is Run once the ICMP socket is open. The ICMP listener reads
+// lconn, and conn sends the ICMP TTL probes; in production both are the same
+// socket. A test passes a nil conn and a fake lconn.
+//
+// lconn is closed when runListening returns, and it returns only after the
+// listener has: the listener's context is cancelled and the socket closed,
+// then runListening waits for it.
+func (t *Tracer) runListening(ctx context.Context, conn *icmp.PacketConn, lconn icmpPacketConn, results chan<- Result) error {
 	// Start listener (runs for the lifetime of Run, handles all protocol modes)
-	go t.listen(ctx, conn, results)
+	listenCtx, stopListener := context.WithCancel(ctx)
+	listenerDone := make(chan struct{})
+	go func() {
+		defer close(listenerDone)
+		t.listen(listenCtx, lconn, results)
+	}()
+	defer func() {
+		stopListener()
+		_ = lconn.Close()
+		<-listenerDone
+	}()
 
 	for {
 		err := t.run(ctx, conn, results)
@@ -460,6 +482,25 @@ func (t *Tracer) run(ctx context.Context, conn *icmp.PacketConn, results chan<- 
 	// buildCfg is the config the primary probes are built with.
 	buildCfg := t.cfg
 
+	// TCP listeners started by this run. When run returns, the deferred
+	// closes of their sources (registered below, so run first) and the
+	// cancel stop them, and run waits for them: nothing this run started
+	// sends on results after it returns (viaduct#231). The cancel matters
+	// when ctx has not ended: run returns at the last round or to fall back
+	// to another protocol, and a listener blocked on a send would otherwise
+	// wait for a reader.
+	listenCtx, stopListeners := context.WithCancel(ctx)
+	var listeners sync.WaitGroup
+	defer listeners.Wait()
+	defer stopListeners()
+	startTCPListener := func(src tcpSegmentSource) {
+		listeners.Add(1)
+		go func() {
+			defer listeners.Done()
+			t.listenTCP(listenCtx, src, t.pm, results)
+		}()
+	}
+
 	// newSender is nil in production; tests inject a fake to avoid raw sockets.
 	var snd probeSender
 	if t.newSender != nil {
@@ -483,7 +524,7 @@ func (t *Tracer) run(ctx context.Context, conn *icmp.PacketConn, results chan<- 
 				return err
 			}
 			defer closeSrc()
-			go t.listenTCP(ctx, src, t.pm, results)
+			startTCPListener(src)
 		}
 	} else {
 		// Determine send socket based on protocol.
@@ -517,7 +558,7 @@ func (t *Tracer) run(ctx context.Context, conn *icmp.PacketConn, results chan<- 
 				}
 				defer closeSrc()
 				defer t.logTCPReceive("at exit")
-				go t.listenTCP(ctx, src, t.pm, results)
+				startTCPListener(src)
 			}
 			snd = &rawSender{conn: rawConn, ipVersion: t.cfg.IPVersion}
 		}
@@ -1060,6 +1101,11 @@ func (t *Tracer) listen(ctx context.Context, conn icmpPacketConn, results chan<-
 		t.noteDestinationReply(rec, isTarget)
 		rtt := time.Since(rec.sentAt)
 
+		// Once ctx has ended nothing is sent, even when a reader is ready:
+		// a select with both cases ready picks one at random (viaduct#231).
+		if ctx.Err() != nil {
+			return
+		}
 		select {
 		case results <- Result{
 			TTL:        rec.ttl,

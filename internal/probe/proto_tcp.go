@@ -190,6 +190,11 @@ func (t *Tracer) listenTCP(ctx context.Context, src tcpSegmentSource, pm *probeM
 		t.noteDestinationReply(rec, true)
 
 		rtt := time.Since(rec.sentAt)
+		// Once ctx has ended nothing is sent, even when a reader is ready:
+		// a select with both cases ready picks one at random (viaduct#231).
+		if ctx.Err() != nil {
+			return
+		}
 		select {
 		case results <- Result{
 			TTL:       rec.ttl,
