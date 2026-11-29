@@ -16,6 +16,7 @@ jobs:
           - {pkg: ./internal/probe, name: FuzzTransportOffset}
           - {pkg: ./internal/probe, name: FuzzTCPChecksum}
           - {pkg: ./internal/probe, name: FuzzParseTCPResponse}
+          - {pkg: ./internal/probe, name: FuzzCaptureParse}
           - {pkg: ./internal/asn,   name: FuzzParseOriginResponse}
           - {pkg: ./internal/asn,   name: FuzzParseASNameResponse}
           - {pkg: ./internal/config, name: FuzzLoad}
