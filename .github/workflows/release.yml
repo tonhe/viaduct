@@ -31,7 +31,7 @@ jobs:
       # GoReleaser is pinned to an exact version, the same in both steps.
       # Upgrading it is a deliberate change to both lines.
       - name: Build one binary to check the version
-        uses: goreleaser/goreleaser-action@v6
+        uses: goreleaser/goreleaser-action@v7
         with:
           version: "v2.20.3"
           args: build --single-target --clean
@@ -67,7 +67,7 @@ jobs:
       # the check build left behind (dist/ is in .gitignore, so the tree is
       # not dirty).
       - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v6
+        uses: goreleaser/goreleaser-action@v7
         with:
           version: "v2.20.3"
           args: release --clean
