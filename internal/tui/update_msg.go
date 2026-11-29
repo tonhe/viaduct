@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -188,6 +189,25 @@ func (m Model) onExportDone(msg ExportDoneMsg) (Model, tea.Cmd) {
 	}
 	m.exportStatusTime = time.Now()
 	return m, nil
+}
+
+// errEveryTargetFailed is RunError's error when every target of a
+// multi-target session failed: each one's error is in FinalSummary.
+var errEveryTargetFailed = errors.New("every target failed; each one's error is in the summary above")
+
+// RunError returns the error that ended the TUI, or nil if it was quit
+// (viaduct#361). With one target it is that target's run error. With several
+// it is set only when every target failed, and says so: each target's error
+// is then in FinalSummary. The caller prints it after the terminal is
+// restored and exits non-zero.
+func (m Model) RunError() error {
+	if m.err == nil {
+		return nil
+	}
+	if len(m.sessions) > 1 {
+		return errEveryTargetFailed
+	}
+	return m.err
 }
 
 // onProbeError handles ProbeErrorMsg. A run error belongs to one target: with

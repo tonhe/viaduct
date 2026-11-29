@@ -308,7 +308,7 @@ The TUI switches to a **summary+detail layout**: a header row per target shows t
 
 Global keys (`p` pause, `r` reset, `d` display mode) apply to all targets simultaneously.
 
-Per-target IP family is auto-selected independently. If a target fails to resolve or probe, it is shown as errored in its summary row while all other targets continue tracing. If every target errors at startup, `via` exits 1 with each error on stderr.
+Per-target IP family is auto-selected independently. If a target fails to resolve or probe, it is shown as errored in its summary row while all other targets continue tracing. If every target errors at startup, `via` exits 1 with each error on stderr. A target whose trace fails while the TUI is running shows its error on its row, and the others keep tracing. When every target has failed, the TUI ends, the summary has each target's error, and `via` exits non-zero (since v0.4.0). The same applies when a single-target trace fails: the TUI ends, the error is printed on stderr once the terminal is restored, and `via` exits non-zero.
 
 In report mode (`-r`, or `-o`) with several targets, a target that fails does not stop the others: the rest are traced and reported, each failure is written to stderr, and `via` exits non-zero. In JSON a failed target stays in `targets` with an `error` field and no hops; in CSV it is one row with the message in the `error` column.
 

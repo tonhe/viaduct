@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"sort"
@@ -822,11 +823,21 @@ func runTrace(cmd *cobra.Command, args []string) error {
 	// Stop background goroutines
 	cancel()
 
-	if m, ok := finalModel.(tui.Model); ok {
-		m.DebugFinal()
-		fmt.Print(m.FinalSummary())
+	return finishTUI(finalModel, os.Stdout)
+}
+
+// finishTUI is what runTrace does once the TUI has stopped and the terminal
+// is restored: it writes the debug log's final snapshots and the summary to
+// out, and returns the run error that ended the TUI, if one did. The root
+// command prints that error on stderr and via exits non-zero (viaduct#361).
+func finishTUI(final tea.Model, out io.Writer) error {
+	m, ok := final.(tui.Model)
+	if !ok {
+		return nil
 	}
-	return nil
+	m.DebugFinal()
+	fmt.Fprint(out, m.FinalSummary())
+	return m.RunError()
 }
 
 // runMultiReport runs report mode for one or more targets sequentially and
