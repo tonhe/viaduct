@@ -11,6 +11,15 @@ LDFLAGS  := -ldflags "-X main.version=$(VERSION) -X main.buildVersion=$(BUILD_TS
 
 LAB_TEST := lab.test
 
+# golangci-lint is pinned, and run through `go run` so no install is needed:
+# anywhere `go test` can fetch modules, `make lint` works, the agent runners
+# and CI included. The first run builds it (a minute or two), later runs use
+# the build cache. It needs Go 1.26; with go.mod's 1.25 the go command fetches
+# that toolchain (GOTOOLCHAIN=auto, the default). To use an installed copy:
+#   make lint GOLANGCI_LINT=golangci-lint
+GOLANGCI_LINT_VERSION := 2.15.0
+GOLANGCI_LINT         ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v$(GOLANGCI_LINT_VERSION)
+
 # The real-socket tests of internal/probe, which need root (see test-root).
 # A test that is not built for the platform (TestBPF_ is macOS only,
 # TestListenTCP_ is Linux only) simply does not match, which leaves four on
@@ -20,7 +29,7 @@ ROOT_TEST       := probe.root.test
 ROOT_TESTS      := ^(TestRun_IPv6ProbeChecksumValidForKernelSource|TestOpenEchoConn_TakesAsLittleAsThePlatformAllows|TestEchoConn_SmallReceiveBufferHoldsNextToNothing|TestBPF_SYNACKFromALocalListenerIsReceived|TestListenTCP_RawSocketDeliversTheSYNACK)$$
 ROOT_TEST_COUNT := 4
 
-.PHONY: build clean install test test-tui test-all test-race golden-update coverage-gate soak-test lab-build lab-test lab-docker test-root-build test-root
+.PHONY: build clean install test test-tui test-all test-race lint golden-update coverage-gate soak-test lab-build lab-test lab-docker test-root-build test-root
 
 build:
 	go build $(LDFLAGS) -o $(BINARY) $(PKG)
@@ -47,11 +56,20 @@ test:
 test-race:
 	go test -race ./...
 
-# Full local equivalent of CI: build + race tests + coverage gate.
+# Full local equivalent of CI: build + lint + race tests + coverage gate.
 # Use this before pushing to catch what CI would catch.
-test-all: build test-race coverage-gate
+test-all: build lint test-race coverage-gate
 	@echo
 	@echo "All checks passed. Safe to push."
+
+# Static checks. Matches the CI "lint" job: gofmt, go.mod and go.sum tidy,
+# and golangci-lint with .golangci.yml. The lab build tag is left out (#83).
+lint:
+	@out=$$(gofmt -l .); if [ -n "$$out" ]; then \
+		echo "gofmt -l: these files are not gofmt'ed:"; echo "$$out"; exit 1; \
+	fi
+	go mod tidy -diff
+	$(GOLANGCI_LINT) run ./...
 
 # TUI package tests only. Fast feedback for TUI work.
 test-tui:
