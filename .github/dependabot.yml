@@ -1,0 +1,12 @@
+# Dependabot proposes version bumps as pull requests, so they go through CI
+# and the owner's merge (viaduct#186). github-actions covers the actions the
+# workflows use and the agent-loop reusable workflows, which are pinned to an
+# exact release tag. A bump of an agent-loop `uses:` tag does not change the
+# caller's `loop_ref:` input, which must match it: change loop_ref by hand in
+# the same pull request.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
