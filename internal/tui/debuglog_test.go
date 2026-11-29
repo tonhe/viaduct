@@ -361,8 +361,13 @@ func TestReportDebug_DrivesItsOwnAlertEngine(t *testing.T) {
 		t.Fatalf("got %d alert-raised lines, want 1:\n%s", len(raised), strings.Join(sink.containing("alert"), "\n"))
 	}
 	d.Final(table)
-	if got := sink.containing("[192.0.2.9] final round=40 ttl=1 nodes=192.0.2.9 "); len(got) != 1 {
-		t.Errorf("final snapshot lines = %q", sink.containing(" final "))
+	// Round 40 is a snapshot round and nothing changed after it: its hop
+	// lines are the snapshot's, and the final line points to them.
+	if got := sink.containing("[192.0.2.9] snapshot round=40 ttl=1 nodes=192.0.2.9 "); len(got) != 1 {
+		t.Errorf("snapshot lines for round 40 = %q", sink.containing(" snapshot round=40 "))
+	}
+	if got := sink.containing(" final "); len(got) != 1 || got[0] != "[192.0.2.9] final round=40 hops=1 same-as-snapshot-round=40" {
+		t.Errorf("final lines = %q, want the one pointer line", got)
 	}
 
 	// --no-alert: rounds and snapshots, no alert lines.
