@@ -350,6 +350,42 @@ func TestEchoBudgetRoundRobin(t *testing.T) {
 	}
 }
 
+// TestEchoDefaultBudgetMatchesConstant: with Config.EchoBudget unset, one
+// round of sendEchoes sends exactly defaultEchoBudget echoes when there are
+// more targets than that. EchoRounds (the Probe Detail cadence note) uses the
+// same constant, so the two cannot drift apart.
+func TestEchoDefaultBudgetMatchesConstant(t *testing.T) {
+	for _, budget := range []int{0, -1} {
+		cfg := DefaultConfig()
+		cfg.IPVersion = 4
+		cfg.Protocol = NewICMPProtocol(cfg)
+		cfg.EchoID = 0xDEB0
+		cfg.EchoBudget = budget
+		tr := NewTracer(net.ParseIP("192.0.2.1"), cfg)
+
+		n := defaultEchoBudget + 5
+		targets := make([]EchoTarget, n)
+		for i := range targets {
+			targets[i] = EchoTarget{
+				IP:  net.IPv4(198, 51, 100, byte(i%maxEchoTargetsPerTTL+1)),
+				TTL: i/maxEchoTargetsPerTTL + 1,
+			}
+		}
+		tr.SubmitEchoTargets(targets)
+
+		snd := &fakeSender{}
+		seq := 0
+		tr.sendEchoes(snd, &seq)
+
+		if got := len(echoPacketPairs(snd)); got != defaultEchoBudget {
+			t.Errorf("EchoBudget=%d: sent %d echoes in one round, want defaultEchoBudget (%d)", budget, got, defaultEchoBudget)
+		}
+		if got, want := EchoRounds(targets, budget), 2; got != want {
+			t.Errorf("EchoRounds(%d targets, %d) = %d, want %d", n, budget, got, want)
+		}
+	}
+}
+
 // TestEchoNotSentInFirstRound: no echoes emitted during round 0 even with
 // targets submitted (spec: round 2+).
 func TestEchoNotSentInFirstRound(t *testing.T) {
