@@ -29,7 +29,9 @@ jobs:
     if: github.event_name != 'issues' || github.event.label.name == 'agent:urgent'
     uses: tonhe/agent-loop/.github/workflows/dev.yml@v1.6.0
     with:
-      loop_ref: v1
+      # Must match the tag in `uses:` above: agent-loop checks out its scripts
+      # and prompts at loop_ref. A Dependabot bump of `uses:` does not change it.
+      loop_ref: v1.6.0
       # A label event is always urgent; a dispatch runs in the mode it names. The nightly
       # selection ignores any issue number.
       mode: ${{ github.event_name == 'issues' && 'urgent' || github.event.inputs.mode || 'manual' }}

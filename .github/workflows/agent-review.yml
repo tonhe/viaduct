@@ -12,7 +12,9 @@ jobs:
   review:
     uses: tonhe/agent-loop/.github/workflows/review.yml@v1.6.0
     with:
-      loop_ref: v1
+      # Must match the tag in `uses:` above: agent-loop checks out its scripts
+      # and prompts at loop_ref. A Dependabot bump of `uses:` does not change it.
+      loop_ref: v1.6.0
       owner_login: tonhe
       verify_command: make test-all
       platforms: Linux, macOS, and Windows
