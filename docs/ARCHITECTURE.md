@@ -64,7 +64,7 @@ scripts/
 
 ## The probe engine
 
-A `probe.Tracer` owns one target. `Run` opens a raw ICMP socket for the target's family, starts the listener goroutine, and enters the send loop.
+A `probe.Tracer` owns one target. `Run` opens a raw ICMP socket for the target's family, starts the listener goroutine, and enters the send loop. `Run` returns only after every listener it started has returned, so nothing is sent on the results channel once it has (viaduct#231). On the way out the send loop cancels the listeners' context and closes their sockets, then waits for them, and a listener sends nothing once that context has ended.
 
 ### Sockets
 
@@ -141,7 +141,7 @@ Dropped, in the filter and in the parser, and never guessed at: VLAN-tagged fram
 
 If the device cannot be set up (no interface has the source address, an unknown link type, no free device, a failed ioctl) the send loop returns a `tcpCaptureError` and the trace stops with it. It does not run: without the capture the destination can never be seen to answer.
 
-On every platform a segment answers a probe only if its sender is the target. One from another address is ignored and the probe stays outstanding. The listener returns when its source is closed, which the send loop does on its way out; it retries a read that timed out at once, and any other read error after a short pause.
+On every platform a segment answers a probe only if its sender is the target. One from another address is ignored and the probe stays outstanding. The listener returns when its source is closed or its context ends, both of which the send loop does on its way out before it waits for the listener; it retries a read that timed out at once, and any other read error after a short pause.
 
 With `--debug-log` the tracer writes where replies are read from (on macOS: the device, the interface, the link type, the buffer size and the filter in words), the listener's running totals after each round's sends and at exit (`tcp receive totals: N segments read, N from the target, N SYN-ACK/RST, N matched`), and on macOS the capture's own totals and the kernel's counters when the device is closed.
 
