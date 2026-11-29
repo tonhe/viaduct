@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -34,5 +35,35 @@ func TestExportCmd_UnderSudoChownsTheExport(t *testing.T) {
 				t.Errorf("export path %q: want it in the current directory, as without sudo", done.Path)
 			}
 		})
+	}
+}
+
+// Under sudo, an export started in a directory that is not the user's goes
+// to their home, and the status line says so (viaduct#187).
+func TestExportCmd_UnderSudoFromADirectoryNotTheUsersGoesHome(t *testing.T) {
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+	home := t.TempDir()
+	run := sudo.Fake(t, "alice", 501, 20, home)
+	run.NotTheUsers(cwd)
+
+	m := newTestModel(hopsFull())
+	done, ok := m.exportCmd()().(ExportDoneMsg)
+	if !ok || done.Err != nil {
+		t.Fatalf("export: %+v", done)
+	}
+	if filepath.Dir(done.Path) != home || !done.Redirected {
+		t.Errorf("export at %q, redirected %v; want it in %q, redirected", done.Path, done.Redirected, home)
+	}
+	if _, err := os.Stat(done.Path); err != nil {
+		t.Errorf("export not written: %v", err)
+	}
+	if entries, _ := os.ReadDir(cwd); len(entries) != 0 {
+		t.Errorf("the working directory got %d entries, want none", len(entries))
+	}
+	m, _ = m.onExportDone(done)
+	want := "Exported to " + done.Path + " (the current directory is not yours)"
+	if m.exportStatusMsg != want {
+		t.Errorf("status = %q, want %q", m.exportStatusMsg, want)
 	}
 }

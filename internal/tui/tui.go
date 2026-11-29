@@ -2019,7 +2019,9 @@ func (m Model) exportCmd() tea.Cmd {
 			ts := now.Format("20060102-1504")
 			filename := fmt.Sprintf("via-multi-%s.%s", ts, format)
 
-			f, err := sudo.Create(filename) // the user's, under sudo (viaduct#187)
+			// The user's, under sudo, and in their home when the working
+			// directory is not theirs (viaduct#187).
+			f, filename, redirected, err := sudo.CreateOrHome(filename)
 			if err != nil {
 				return ExportDoneMsg{Err: err}
 			}
@@ -2033,7 +2035,7 @@ func (m Model) exportCmd() tea.Cmd {
 			case "dot":
 				err = export.WriteDOTMulti(f, mr)
 			}
-			return ExportDoneMsg{Path: filename, Err: err}
+			return ExportDoneMsg{Path: filename, Err: err, Redirected: redirected}
 		}
 	}
 
@@ -2060,7 +2062,9 @@ func (m Model) exportCmd() tea.Cmd {
 		ts := time.Now().Format("20060102-1504")
 		filename := fmt.Sprintf("via-%s-%s.%s", target, ts, format)
 
-		f, err := sudo.Create(filename) // the user's, under sudo (viaduct#187)
+		// The user's, under sudo, and in their home when the working
+		// directory is not theirs (viaduct#187).
+		f, filename, redirected, err := sudo.CreateOrHome(filename)
 		if err != nil {
 			return ExportDoneMsg{Err: err}
 		}
@@ -2074,6 +2078,6 @@ func (m Model) exportCmd() tea.Cmd {
 		case "dot":
 			err = export.WriteDOT(f, report)
 		}
-		return ExportDoneMsg{Path: filename, Err: err}
+		return ExportDoneMsg{Path: filename, Err: err, Redirected: redirected}
 	}
 }

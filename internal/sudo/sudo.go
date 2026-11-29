@@ -373,3 +373,26 @@ func ReadFile(path string) ([]byte, error) {
 	}
 	return io.ReadAll(f)
 }
+
+// CreateOrHome is Create for a file named by a bare name in the working
+// directory, an export. Under sudo, when the working directory is not the
+// user's, the file is created in the home of the user who ran sudo instead,
+// and redirected is true. path is where the file was created. A name with a
+// directory in it is never redirected, and if the home cannot be found or is
+// not the user's either, the working directory's error is returned.
+func CreateOrHome(name string) (f *os.File, path string, redirected bool, err error) {
+	f, err = Create(name)
+	if err == nil || !errors.Is(err, errNotTheUsers) || filepath.Base(name) != name {
+		return f, name, false, err
+	}
+	home, ok := Home()
+	if !ok {
+		return nil, name, false, err
+	}
+	path = filepath.Join(home, name)
+	hf, herr := Create(path)
+	if herr != nil {
+		return nil, name, false, err
+	}
+	return hf, path, true, nil
+}

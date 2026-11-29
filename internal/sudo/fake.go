@@ -24,8 +24,29 @@ type Chown struct {
 
 // FakeRun is what Fake recorded.
 type FakeRun struct {
-	mu     sync.Mutex
-	chowns []Chown
+	mu       sync.Mutex
+	chowns   []Chown
+	notUsers []string // directories that count as another user's
+}
+
+// NotTheUsers makes dir count as owned by another user (uid 999) for the
+// rest of the test, so via under sudo does not write there.
+func (r *FakeRun) NotTheUsers(dir string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.notUsers = append(r.notUsers, dir)
+}
+
+// othersDir reports whether fi is a directory NotTheUsers named.
+func (r *FakeRun) othersDir(fi fs.FileInfo) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, d := range r.notUsers {
+		if dfi, err := os.Stat(d); err == nil && os.SameFile(dfi, fi) {
+			return true
+		}
+	}
+	return false
 }
 
 // Chowns returns the chowns recorded so far, in order.
@@ -65,6 +86,9 @@ func Fake(t TB, name string, uid, gid int, home string) *FakeRun {
 			return nil
 		},
 		ownerOf: func(fi fs.FileInfo) (ownership, bool) {
+			if run.othersDir(fi) {
+				return ownership{uid: 999, gid: 999, nlink: 1}, true
+			}
 			o, ok := real(fi)
 			if !ok {
 				// The host does not say who owns files (Windows): count

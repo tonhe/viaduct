@@ -695,3 +695,131 @@ func TestFake_HostWithoutOwners(t *testing.T) {
 		t.Errorf("Chowns() = %v, want %v", run.Chowns(), want)
 	}
 }
+
+func TestCreateOrHome(t *testing.T) {
+	// notTheUsers makes a working directory that is neither alice's nor
+	// root's inside one of hers, and moves into it.
+	notTheUsers := func(t *testing.T, s *sim) string {
+		sys := filepath.Join(t.TempDir(), "etc")
+		cwd := filepath.Join(sys, "work")
+		if err := os.MkdirAll(cwd, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		s.rootOwned[sys] = true
+		s.rootOwned[cwd] = true
+		t.Chdir(cwd)
+		return cwd
+	}
+	t.Run("the user's working directory: written there", func(t *testing.T) {
+		cwd := t.TempDir()
+		t.Chdir(cwd)
+		s := underSudo(t.TempDir())
+		s.install(t)
+		f, path, redirected, err := CreateOrHome("via-x.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+		if path != "via-x.json" || redirected {
+			t.Errorf("path %q, redirected %v; want via-x.json, false", path, redirected)
+		}
+	})
+	t.Run("not the user's: written in their home", func(t *testing.T) {
+		home := t.TempDir()
+		s := underSudo(home)
+		cwd := notTheUsers(t, s)
+		s.install(t)
+		f, path, redirected, err := CreateOrHome("via-x.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+		want := filepath.Join(home, "via-x.json")
+		if path != want || !redirected {
+			t.Errorf("path %q, redirected %v; want %q, true", path, redirected, want)
+		}
+		if _, err := os.Stat(want); err != nil {
+			t.Errorf("not written in home: %v", err)
+		}
+		if _, err := os.Lstat(filepath.Join(cwd, "via-x.json")); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("written in the working directory too: %v", err)
+		}
+		if wantC := []Chown{{want, 501, 20}}; !reflect.DeepEqual(s.chowns, wantC) {
+			t.Errorf("chowns = %v, want %v", s.chowns, wantC)
+		}
+	})
+	t.Run("a name with a directory in it: refused, not redirected", func(t *testing.T) {
+		home := t.TempDir()
+		s := underSudo(home)
+		notTheUsers(t, s)
+		s.install(t)
+		if err := os.Mkdir("sub", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		s.rootOwned[filepath.Join(mustGetwd(t), "sub")] = true
+		// home/sub exists, so a redirect would succeed if it were tried.
+		if err := os.Mkdir(filepath.Join(home, "sub"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := CreateOrHome(filepath.Join("sub", "via-x.json")); !errors.Is(err, errNotTheUsers) {
+			t.Errorf("err = %v, want errNotTheUsers", err)
+		}
+		if _, err := os.Lstat(filepath.Join(home, "sub", "via-x.json")); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("redirected into home: %v", err)
+		}
+	})
+	t.Run("home not found: refused", func(t *testing.T) {
+		s := underSudo(t.TempDir())
+		s.users, s.byID = nil, nil
+		notTheUsers(t, s)
+		s.install(t)
+		if _, _, _, err := CreateOrHome("via-x.json"); !errors.Is(err, errNotTheUsers) {
+			t.Errorf("err = %v, want errNotTheUsers", err)
+		}
+	})
+	t.Run("home not the user's: refused", func(t *testing.T) {
+		home := filepath.Join(t.TempDir(), "home")
+		if err := os.Mkdir(home, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		s := underSudo(home)
+		s.othersOwned[home] = true
+		notTheUsers(t, s)
+		s.install(t)
+		_, _, _, err := CreateOrHome("via-x.json")
+		if !errors.Is(err, errNotTheUsers) {
+			t.Errorf("err = %v, want errNotTheUsers", err)
+		}
+		// The working directory's error, as without the redirect.
+		if err != nil && strings.Contains(err.Error(), home) {
+			t.Errorf("err = %v, want the working directory's error, not home's", err)
+		}
+		if entries, _ := os.ReadDir(home); len(entries) != 0 {
+			t.Errorf("home got %d entries, want none", len(entries))
+		}
+	})
+	t.Run("no sudo: the working directory, as os.Create", func(t *testing.T) {
+		cwd := t.TempDir()
+		t.Chdir(cwd)
+		s := underSudo(t.TempDir())
+		delete(s.env, "SUDO_UID")
+		s.install(t)
+		f, path, redirected, err := CreateOrHome("via-x.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+		if path != "via-x.json" || redirected {
+			t.Errorf("path %q, redirected %v", path, redirected)
+		}
+	})
+}
+
+func mustGetwd(t *testing.T) string {
+	t.Helper()
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return wd
+}
