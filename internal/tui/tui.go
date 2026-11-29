@@ -4,7 +4,6 @@ package tui
 import (
 	"fmt"
 	"net"
-	"os"
 	"runtime"
 	"sort"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"github.com/tonhe/viaduct/internal/hop"
 	"github.com/tonhe/viaduct/internal/probe"
 	"github.com/tonhe/viaduct/internal/resolve"
+	"github.com/tonhe/viaduct/internal/sudo"
 	"github.com/tonhe/viaduct/internal/theme"
 )
 
@@ -2019,7 +2019,7 @@ func (m Model) exportCmd() tea.Cmd {
 			ts := now.Format("20060102-1504")
 			filename := fmt.Sprintf("via-multi-%s.%s", ts, format)
 
-			f, err := os.Create(filename)
+			f, err := sudo.Create(filename) // the user's, under sudo (viaduct#187)
 			if err != nil {
 				return ExportDoneMsg{Err: err}
 			}
@@ -2060,7 +2060,7 @@ func (m Model) exportCmd() tea.Cmd {
 		ts := time.Now().Format("20060102-1504")
 		filename := fmt.Sprintf("via-%s-%s.%s", target, ts, format)
 
-		f, err := os.Create(filename)
+		f, err := sudo.Create(filename) // the user's, under sudo (viaduct#187)
 		if err != nil {
 			return ExportDoneMsg{Err: err}
 		}

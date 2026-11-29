@@ -39,6 +39,8 @@ internal/
                     export; no production code imports it
   sysprobe/         does this host have IPv4 / IPv6 transport
   config/           TOML config file: load, save, validate
+  sudo/             under sudo, the invoking user's home, and files and
+                    directories given to that user (viaduct#187)
   theme/            Base16 themes and the sparkline gradient
   export/           JSON, CSV and DOT exports, single and multi-target
   tui/              bubbletea model, views, settings overlay, alert engine

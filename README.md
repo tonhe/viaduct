@@ -480,6 +480,14 @@ via -c 5 -o dot example.com | dot -Tsvg > path.svg
 | Linux/macOS with `XDG_CONFIG_HOME` set | `$XDG_CONFIG_HOME/via/config.toml` |
 | Windows | `%APPDATA%\via\config.toml` (falls back to `%USERPROFILE%\AppData\Roaming\via\config.toml` if `APPDATA` is empty) |
 
+**Under `sudo`** (since v0.4.0), on Linux and macOS, the files `via` writes belong to the user who ran `sudo`, not to root.
+- `~` in the table above is that user's home, looked up from `SUDO_USER` or `SUDO_UID`, not `$HOME`. On Linux, `sudo` sets `HOME` to root's.
+- The config file, an export from the TUI, and any directory `via` creates for them are owned by `SUDO_UID:SUDO_GID`.
+- A config file that root owns, left by an earlier `sudo via`, is given back to that user the next time settings are saved. Other files that already exist keep their owner.
+- If the user can't be looked up, or a file can't be given to them, `via` writes the file anyway, owned by root, and prints one warning on stderr.
+- `XDG_CONFIG_HOME`, if `sudo` kept it, still chooses the directory.
+- `via` itself still runs as root.
+
 A key from an older release that `via` no longer uses does not stop the file from loading. The key is ignored, and `via` prints one warning line for it on stderr at startup:
 
 ```

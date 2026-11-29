@@ -8,6 +8,8 @@ import (
 	"time"
 
 	toml "github.com/pelletier/go-toml/v2"
+
+	"github.com/tonhe/viaduct/internal/sudo"
 )
 
 // Config holds all via configuration values.
@@ -61,9 +63,14 @@ func configDir() string {
 	if xdg != "" {
 		return filepath.Join(xdg, "via")
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		home = "."
+	// Under sudo, the home of the user who ran sudo, not $HOME (viaduct#187).
+	home, ok := sudo.Home()
+	if !ok {
+		var err error
+		home, err = os.UserHomeDir()
+		if err != nil {
+			home = "."
+		}
 	}
 	return filepath.Join(home, ".config", "via")
 }
@@ -114,15 +121,17 @@ func Load() (*Config, error) {
 }
 
 // Save writes the config to disk using hand-crafted TOML with section comments.
-// The config directory is created if it does not exist.
+// The config directory is created if it does not exist. Under sudo the
+// directories it creates and the file belong to the user who ran sudo
+// (sudo.MkdirAll, sudo.Rewrite).
 func Save(c *Config) error {
 	dir := configDir()
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := sudo.MkdirAll(dir, 0755); err != nil {
 		return fmt.Errorf("config: mkdir %s: %w", dir, err)
 	}
 
 	path := configPath()
-	file, err := os.Create(path)
+	file, err := sudo.Rewrite(path)
 	if err != nil {
 		return fmt.Errorf("config: create %s: %w", path, err)
 	}
