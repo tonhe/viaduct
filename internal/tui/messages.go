@@ -56,6 +56,9 @@ type ASNMsg struct {
 type ExportDoneMsg struct {
 	Path string
 	Err  error
+	// Redirected is set when, under sudo, the export went to the invoking
+	// user's home because the working directory is not theirs (viaduct#187).
+	Redirected bool
 }
 
 // EchoSentMsg reports one echo probe dispatched toward a known {IP, TTL}

@@ -480,6 +480,16 @@ via -c 5 -o dot example.com | dot -Tsvg > path.svg
 | Linux/macOS with `XDG_CONFIG_HOME` set | `$XDG_CONFIG_HOME/via/config.toml` |
 | Windows | `%APPDATA%\via\config.toml` (falls back to `%USERPROFILE%\AppData\Roaming\via\config.toml` if `APPDATA` is empty) |
 
+**Under `sudo`** (since v0.4.0), on Linux and macOS, the files `via` writes belong to the user who ran `sudo`, not to root.
+- `~` in the table above is that user's home, looked up from `SUDO_USER` or `SUDO_UID`, not `$HOME`. On Linux, `sudo` sets `HOME` to root's.
+- The config file, an export from the TUI, and any directory `via` creates for them are owned by `SUDO_UID:SUDO_GID`.
+- A config file that root owns, left by an earlier `sudo via`, is given back to that user the next time settings are saved. Other files that already exist keep their owner.
+- `via` writes only in the user's own directories, or in a root-owned directory inside one of theirs, such as a `~/.config/via` left by an earlier `sudo via`. Root would otherwise create a file in other directories that the user couldn't. An export started from any other directory, `/tmp` or `/etc` for example, goes to the user's home instead (see [Exporting from the TUI](#exporting-from-the-tui)).
+- A config file or export that is a symlink is not written through, and a config file that is a symlink, or has a second name, isn't read: the save fails, or `via` reports the config error at startup. Without `sudo` both work as before.
+- If the user can't be looked up, or a file can't be given to them, `via` writes the file anyway, owned by root, and prints one warning on stderr.
+- `XDG_CONFIG_HOME`, if `sudo` kept it, still chooses the directory.
+- `via` itself still runs as root.
+
 A key from an older release that `via` no longer uses does not stop the file from loading. The key is ignored, and `via` prints one warning line for it on stderr at startup:
 
 ```
@@ -518,6 +528,7 @@ Press <kbd>e</kbd> during a trace to write a snapshot of the current hop table t
 - **Location** — the file is written to the current working directory (the directory you ran `via` from).
 - **File name** — `via-<target>-<timestamp>.<format>`, where `<target>` is the target as given on the command line and `<timestamp>` is local time as `YYYYMMDD-HHMM` (e.g. `via-google.com-20261124-1530.json`). Exporting again within the same minute overwrites the earlier file. With more than one target the file is `via-multi-<timestamp>.<format>` and holds every target that did not fail at startup.
 - **Result** — the status line shows `Exported to <path>` or `Export failed: <error>` for a few seconds.
+- **Under `sudo`** (since v0.4.0) — the file belongs to the user who ran `sudo`. If the current directory isn't theirs, for example `/tmp` or `/etc`, the export goes to their home directory and the status line says `Exported to <home>/via-<target>-<timestamp>.<format> (the current directory is not yours)`. If their home can't be found, or isn't theirs either, the export fails and says why. An `export_format` with a directory in it is never redirected.
 
 ### Exporting from the command line
 

@@ -182,6 +182,9 @@ func (m Model) onExportDone(msg ExportDoneMsg) (Model, tea.Cmd) {
 		m.exportStatusMsg = fmt.Sprintf("Export failed: %v", msg.Err)
 	} else {
 		m.exportStatusMsg = fmt.Sprintf("Exported to %s", msg.Path)
+		if msg.Redirected {
+			m.exportStatusMsg += " (the current directory is not yours)"
+		}
 	}
 	m.exportStatusTime = time.Now()
 	return m, nil
