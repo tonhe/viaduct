@@ -27,7 +27,9 @@ import (
 //     deprecated in favour of x/net/bpf, which has no replacement for them;
 //     golang.org/x/sys/unix exports no ioctl call on darwin that takes an
 //     arbitrary pointer. They are frozen, not removed, and go through the
-//     system library's ioctl.
+//     system library's ioctl. Each line that uses one carries a staticcheck
+//     SA1019 suppression pointing to viaduct#212, where keeping them was
+//     decided.
 //   - golang.org/x/sys/unix has BIOCSSEESENT, which package syscall lacks.
 
 const (
@@ -90,13 +92,13 @@ func (t *Tracer) openTCPSource(net.PacketConn) (tcpSegmentSource, func(), error)
 
 	// The buffer size can only be set before the device is bound. Failing to
 	// enlarge it is not fatal: the default holds a dozen replies.
-	if _, err := syscall.SetBpfBuflen(fd, bpfBufferLen); err != nil {
+	if _, err := syscall.SetBpfBuflen(fd, bpfBufferLen); err != nil { //nolint:staticcheck // SA1019: kept deliberately, see viaduct#212
 		t.debugf("tcp receive: %s: buffer not enlarged to %d bytes: %v", path, bpfBufferLen, err)
 	}
-	if err := syscall.SetBpfInterface(fd, ifc.Name); err != nil {
+	if err := syscall.SetBpfInterface(fd, ifc.Name); err != nil { //nolint:staticcheck // SA1019: kept deliberately, see viaduct#212
 		return fail("%s could not be bound to interface %s: %v", path, ifc.Name, err)
 	}
-	link, err := syscall.BpfDatalink(fd)
+	link, err := syscall.BpfDatalink(fd) //nolint:staticcheck // SA1019: kept deliberately, see viaduct#212
 	if err != nil {
 		return fail("the link type of interface %s could not be read: %v", ifc.Name, err)
 	}
@@ -104,13 +106,13 @@ func (t *Tracer) openTCPSource(net.PacketConn) (tcpSegmentSource, func(), error)
 		return fail("unsupported link type %s on interface %s", linkTypeName(link), ifc.Name)
 	}
 	// Hand over each frame as it arrives, not when the buffer fills.
-	if err := syscall.SetBpfImmediate(fd, 1); err != nil {
+	if err := syscall.SetBpfImmediate(fd, 1); err != nil { //nolint:staticcheck // SA1019: kept deliberately, see viaduct#212
 		return fail("immediate mode could not be set on %s: %v", path, err)
 	}
 	// A read that finds nothing returns after the timeout, so the reader can
 	// stop.
 	tv := syscall.NsecToTimeval(bpfReadTimeout.Nanoseconds())
-	if err := syscall.SetBpfTimeout(fd, &tv); err != nil {
+	if err := syscall.SetBpfTimeout(fd, &tv); err != nil { //nolint:staticcheck // SA1019: kept deliberately, see viaduct#212
 		return fail("the read timeout could not be set on %s: %v", path, err)
 	}
 	// Inbound frames only, where that means something. On the loopback
@@ -133,17 +135,17 @@ func (t *Tracer) openTCPSource(net.PacketConn) (tcpSegmentSource, func(), error)
 	if err != nil {
 		return fail("the filter could not be assembled: %v", err)
 	}
-	insns := make([]syscall.BpfInsn, len(raw))
+	insns := make([]syscall.BpfInsn, len(raw)) //nolint:staticcheck // SA1019: kept deliberately, see viaduct#212
 	for i, r := range raw {
-		insns[i] = syscall.BpfInsn{Code: r.Op, Jt: r.Jt, Jf: r.Jf, K: r.K}
+		insns[i] = syscall.BpfInsn{Code: r.Op, Jt: r.Jt, Jf: r.Jf, K: r.K} //nolint:staticcheck // SA1019: kept deliberately, see viaduct#212
 	}
 	// Installing the filter also empties the buffer of anything captured
 	// before it was in place.
-	if err := syscall.SetBpf(fd, insns); err != nil {
+	if err := syscall.SetBpf(fd, insns); err != nil { //nolint:staticcheck // SA1019: kept deliberately, see viaduct#212
 		return fail("the filter could not be installed on %s: %v", path, err)
 	}
 	// A read must ask for exactly the buffer's size.
-	bufLen, err := syscall.BpfBuflen(fd)
+	bufLen, err := syscall.BpfBuflen(fd) //nolint:staticcheck // SA1019: kept deliberately, see viaduct#212
 	if err != nil {
 		return fail("the buffer size of %s could not be read: %v", path, err)
 	}
@@ -233,13 +235,13 @@ func (d *bpfDevice) Read(b []byte) (int, error) {
 }
 
 // stats reads the kernel's counters for the device.
-func (d *bpfDevice) stats() (*syscall.BpfStat, error) {
+func (d *bpfDevice) stats() (*syscall.BpfStat, error) { //nolint:staticcheck // SA1019: kept deliberately, see viaduct#212
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed {
 		return nil, net.ErrClosed
 	}
-	return syscall.BpfStats(d.fd)
+	return syscall.BpfStats(d.fd) //nolint:staticcheck // SA1019: kept deliberately, see viaduct#212
 }
 
 func (d *bpfDevice) Close() error {
