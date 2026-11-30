@@ -11,6 +11,7 @@ import (
 
 	toml "github.com/pelletier/go-toml/v2"
 
+	"github.com/tonhe/viaduct/internal/export"
 	"github.com/tonhe/viaduct/internal/sudo"
 )
 
@@ -285,5 +286,16 @@ func Validate(c *Config) {
 	default:
 		fmt.Fprintf(os.Stderr, "warning: invalid ip_family %q in config, using auto\n", c.IPFamily)
 		c.IPFamily = "auto"
+	}
+
+	// export_format: the same rule as --output (export.FormatName). Empty is
+	// left as it is: unset, the export key writes JSON.
+	if c.ExportFormat != "" {
+		f, err := export.FormatName(c.ExportFormat)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "warning: invalid export_format %q in config, using json\n", c.ExportFormat)
+			f = "json"
+		}
+		c.ExportFormat = f
 	}
 }
