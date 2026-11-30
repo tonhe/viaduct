@@ -2011,9 +2011,9 @@ func (m Model) exportCmd() tea.Cmd {
 				))
 			}
 
-			format := "json"
-			if m.config != nil && m.config.ExportFormat != "" {
-				format = m.config.ExportFormat
+			format, err := m.exportFormat()
+			if err != nil {
+				return ExportDoneMsg{Err: err}
 			}
 
 			ts := now.Format("20060102-1504")
@@ -2034,6 +2034,8 @@ func (m Model) exportCmd() tea.Cmd {
 				err = export.WriteCSVMulti(f, mr)
 			case "dot":
 				err = export.WriteDOTMulti(f, mr)
+			default:
+				err = fmt.Errorf("unknown export format %q", format)
 			}
 			return ExportDoneMsg{Path: filename, Err: err, Redirected: redirected}
 		}
@@ -2054,9 +2056,9 @@ func (m Model) exportCmd() tea.Cmd {
 		report := export.BuildReport(m.version, target, targetIP,
 			protocolName, table, m.resolver, m.enricher, maxTTL)
 
-		format := "json"
-		if m.config != nil && m.config.ExportFormat != "" {
-			format = m.config.ExportFormat
+		format, err := m.exportFormat()
+		if err != nil {
+			return ExportDoneMsg{Err: err}
 		}
 
 		ts := time.Now().Format("20060102-1504")
@@ -2077,7 +2079,21 @@ func (m Model) exportCmd() tea.Cmd {
 			err = export.WriteCSV(f, report)
 		case "dot":
 			err = export.WriteDOT(f, report)
+		default:
+			err = fmt.Errorf("unknown export format %q", format)
 		}
 		return ExportDoneMsg{Path: filename, Err: err, Redirected: redirected}
 	}
+}
+
+// exportFormat returns the format the export key writes: export_format from
+// the config, normalized by export.FormatName, or "json" when it is unset. An
+// unknown value is an error, returned before any file is created, so the
+// export never writes an empty file and the value never becomes part of a
+// path (viaduct#45).
+func (m Model) exportFormat() (string, error) {
+	if m.config == nil || m.config.ExportFormat == "" {
+		return "json", nil
+	}
+	return export.FormatName(m.config.ExportFormat)
 }

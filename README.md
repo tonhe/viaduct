@@ -516,7 +516,7 @@ Changing Display Mode in the menu and saving switches the running view to the on
 
 Press <kbd>e</kbd> during a trace to write a snapshot of the current hop table to a file.
 
-- **Format** — `json` by default. Set `export_format` in the config file (see [Config file location](#config-file-location)) to `json`, `csv`, or `dot` to change it. Only these three values are valid; any other value produces an empty file.
+- **Format** — `json` by default. Set `export_format` in the config file (see [Config file location](#config-file-location)) to `json`, `csv`, or `dot` to change it. Case does not matter, and `graphviz` means `dot`, as with `--output`. Any other value is reported on stderr at startup and the export writes JSON instead.
 
   ```toml
   export_format = "csv"
@@ -528,7 +528,7 @@ Press <kbd>e</kbd> during a trace to write a snapshot of the current hop table t
 - **Location** — the file is written to the current working directory (the directory you ran `via` from).
 - **File name** — `via-<target>-<timestamp>.<format>`, where `<target>` is the target as given on the command line and `<timestamp>` is local time as `YYYYMMDD-HHMM` (e.g. `via-google.com-20261124-1530.json`). Exporting again within the same minute overwrites the earlier file. With more than one target the file is `via-multi-<timestamp>.<format>` and holds every target that did not fail at startup.
 - **Result** — the status line shows `Exported to <path>` or `Export failed: <error>` for a few seconds.
-- **Under `sudo`** (since v0.4.0) — the file belongs to the user who ran `sudo`. If the current directory isn't theirs, for example `/tmp` or `/etc`, the export goes to their home directory and the status line says `Exported to <home>/via-<target>-<timestamp>.<format> (the current directory is not yours)`. If their home can't be found, or isn't theirs either, the export fails and says why. An `export_format` with a directory in it is never redirected.
+- **Under `sudo`** (since v0.4.0) — the file belongs to the user who ran `sudo`. If the current directory isn't theirs, for example `/tmp` or `/etc`, the export goes to their home directory and the status line says `Exported to <home>/via-<target>-<timestamp>.<format> (the current directory is not yours)`. If their home can't be found, or isn't theirs either, the export fails and says why.
 
 ### Exporting from the command line
 
