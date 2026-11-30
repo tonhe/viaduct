@@ -516,7 +516,7 @@ Changing Display Mode in the menu and saving switches the running view to the on
 
 Press <kbd>e</kbd> during a trace to write a snapshot of the current hop table to a file.
 
-- **Format** — `json` by default. Set `export_format` in the config file (see [Config file location](#config-file-location)) to `json`, `csv`, or `dot` to change it. Case does not matter, and `graphviz` means `dot`, as with `--output`. Any other value is reported on stderr at startup and the export writes JSON instead.
+- **Format** — `json` by default. Set `export_format` in the config file (see [Config file location](#config-file-location)) to `json`, `csv`, or `dot` to change it. Case does not matter, and `graphviz` means `dot`, as with `--output`. Any other value is reported on stderr at startup and the export writes JSON instead (since v0.4.0).
 
   ```toml
   export_format = "csv"
