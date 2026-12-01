@@ -1,0 +1,103 @@
+name: Live check gate
+
+# A pull request that changes the probe socket path (CLAUDE.md, "Socket path:
+# a live check") does not merge until a live run is recorded for its head
+# commit. This job enforces that:
+#
+#   - No changed file on the socket path: pass.
+#   - Otherwise add agent:live-check, and pass only while live-check:passed is
+#     on the pull request. The director sets live-check:passed once a live run
+#     is recorded, or by hand with a comment for a comment-only or gofmt-only
+#     change, which the gate can't tell apart.
+#   - A new push (synchronize) removes live-check:passed first, so every head
+#     commit needs its own live run.
+#
+# The matching is in .github/live-check/match.sh, tested by match_test.sh.
+#
+# Labels added with GITHUB_TOKEN start no new run. A label a person adds or
+# removes does, and that run sees the current labels.
+#
+# Pull requests from forks get a read-only token, so the label steps fail
+# there and the gate fails with them.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: live-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  live-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          sparse-checkout: .github
+
+      - name: Test the path matching
+        run: bash .github/live-check/match_test.sh
+
+      - name: Reset live-check:passed on a new push
+        if: github.event.action == 'synchronize'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          has=$(gh api "repos/$REPO/issues/$PR/labels" --jq '[.[].name] | index("live-check:passed") != null')
+          if [ "$has" = true ]; then
+            gh api -X DELETE "repos/$REPO/issues/$PR/labels/live-check:passed" > /dev/null
+            echo "New head commit: removed live-check:passed."
+          fi
+
+      - name: Check the changed files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # A renamed file counts under its old name too, so moving a socket
+          # file away still needs a live run.
+          gh api --paginate "repos/$REPO/pulls/$PR/files" \
+            --jq '.[] | .filename, (.previous_filename // empty)' > changed.txt
+          bash .github/live-check/match.sh < changed.txt | sort -u > matched.txt
+
+          if [ ! -s matched.txt ]; then
+            echo "No changed file is on the probe socket path. No live run needed."
+            exit 0
+          fi
+
+          echo "Changed files on the probe socket path:"
+          sed 's/^/  /' matched.txt
+
+          labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '[.[].name]')
+          if [ "$(jq 'index("agent:live-check") != null' <<<"$labels")" != true ]; then
+            gh api -X POST "repos/$REPO/issues/$PR/labels" -f 'labels[]=agent:live-check' > /dev/null
+            echo "Added agent:live-check."
+          fi
+
+          if [ "$(jq 'index("live-check:passed") != null' <<<"$labels")" = true ]; then
+            echo "live-check:passed is set: a live run is recorded for this head commit."
+            exit 0
+          fi
+
+          {
+            echo "### Live run needed"
+            echo
+            echo "This pull request changes the probe socket path:"
+            echo
+            # shellcheck disable=SC2016 # the backticks are Markdown
+            sed 's/^/- `/; s/$/`/' matched.txt
+            echo
+            echo "It needs a live run on macOS, and on Linux where the change applies, recorded on the pull request for head commit \`$HEAD_SHA\`. Then \`live-check:passed\` is added and this check passes."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::Live run needed: changes the probe socket path ($(paste -sd' ' matched.txt)). Add live-check:passed once a live run for $HEAD_SHA is recorded."
+          exit 1
