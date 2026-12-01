@@ -14,32 +14,36 @@ name: Live check gate
 #
 # The matching is in .github/live-check/match.sh, tested by match_test.sh.
 #
+# It runs on pull_request_target, so the workflow and match.sh are the base
+# branch's, never the pull request's: a pull request can't change the gate
+# that judges it. A change to the gate takes effect once it is merged. The job
+# never checks out or runs the pull request's code. It reads the changed files
+# and the labels through the API.
+#
 # Labels added with GITHUB_TOKEN start no new run. A label a person adds or
 # removes does, and that run sees the current labels.
 #
-# Pull requests from forks get a read-only token, so the label steps fail
-# there and the gate fails with them.
+# There is no cancel-in-progress: a later run cancelling a synchronize run
+# before its reset step would leave live-check:passed on the new head commit.
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened, labeled, unlabeled]
 
 permissions:
   contents: read
   pull-requests: write
 
-concurrency:
-  group: live-check-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
   live-check:
     runs-on: ubuntu-latest
     steps:
+      # The base branch (pull_request_target's default), not the pull request.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 1
           sparse-checkout: .github
+          persist-credentials: false
 
       - name: Test the path matching
         run: bash .github/live-check/match_test.sh
@@ -68,6 +72,14 @@ jobs:
           # file away still needs a live run.
           gh api --paginate "repos/$REPO/pulls/$PR/files" \
             --jq '.[] | .filename, (.previous_filename // empty)' > changed.txt
+          # The files API lists at most 3000 files. Fail closed if the list
+          # is shorter than the pull request's own count.
+          listed=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' | wc -l)
+          total=$(gh api "repos/$REPO/pulls/$PR" --jq .changed_files)
+          if [ "$listed" -ne "$total" ]; then
+            echo "::error::The API listed $listed of the $total changed files, so the gate can't check them all."
+            exit 1
+          fi
           bash .github/live-check/match.sh < changed.txt | sort -u > matched.txt
 
           if [ ! -s matched.txt ]; then
