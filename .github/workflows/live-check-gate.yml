@@ -20,8 +20,10 @@ name: Live check gate
 # that edits them changes the gate that judges it. Changes under .github/
 # need the owner's review for that reason.
 #
-# Pull requests from forks get a read-only token, so the label steps fail
-# there and the gate fails with them.
+# Pull requests from forks get a read-only token, so the gate can't add or
+# remove labels there. A fork pull request that changes the socket path
+# always fails: a live-check:passed the reset step couldn't remove must not
+# pass a later run.
 #
 # Labels added with GITHUB_TOKEN start no new run. A label a person adds or
 # removes does, and that run sees the current labels.
@@ -69,6 +71,7 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          FROM_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
           # A renamed file counts under its old name too, so moving a socket
           # file away still needs a live run.
@@ -91,6 +94,11 @@ jobs:
 
           echo "Changed files on the probe socket path:"
           sed 's/^/  /' matched.txt
+
+          if [ "$FROM_FORK" = true ]; then
+            echo "::error::A pull request from a fork that changes the probe socket path can't pass this gate: its token can't manage the labels. The owner merges it by hand after a live run."
+            exit 1
+          fi
 
           labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '[.[].name]')
           if [ "$(jq 'index("agent:live-check") != null' <<<"$labels")" != true ]; then
