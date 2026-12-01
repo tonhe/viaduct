@@ -14,11 +14,14 @@ name: Live check gate
 #
 # The matching is in .github/live-check/match.sh, tested by match_test.sh.
 #
-# It runs on pull_request_target, so the workflow and match.sh are the base
-# branch's, never the pull request's: a pull request can't change the gate
-# that judges it. A change to the gate takes effect once it is merged. The job
-# never checks out or runs the pull request's code. It reads the changed files
-# and the labels through the API.
+# It runs on pull_request, so the check belongs to the pull request's head
+# commit and the gate can be tried on a pull request before it merges. The
+# workflow and match.sh are then the pull request's own, so a pull request
+# that edits them changes the gate that judges it. Changes under .github/
+# need the owner's review for that reason.
+#
+# Pull requests from forks get a read-only token, so the label steps fail
+# there and the gate fails with them.
 #
 # Labels added with GITHUB_TOKEN start no new run. A label a person adds or
 # removes does, and that run sees the current labels.
@@ -27,7 +30,7 @@ name: Live check gate
 # before its reset step would leave live-check:passed on the new head commit.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
 
 permissions:
@@ -38,7 +41,6 @@ jobs:
   live-check:
     runs-on: ubuntu-latest
     steps:
-      # The base branch (pull_request_target's default), not the pull request.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 1
