@@ -1,0 +1,128 @@
+name: Live check gate
+
+# A pull request that changes the probe socket path (CLAUDE.md, "Socket path:
+# a live check") does not merge until a live run is recorded for its head
+# commit. This job enforces that:
+#
+#   - No changed file on the socket path: pass.
+#   - Otherwise add agent:live-check, and pass only while live-check:passed is
+#     on the pull request. The director sets live-check:passed once a live run
+#     is recorded, or by hand with a comment for a comment-only or gofmt-only
+#     change, which the gate can't tell apart.
+#   - A new push (synchronize) removes live-check:passed first, so every head
+#     commit needs its own live run.
+#
+# The matching is in .github/live-check/match.sh, tested by match_test.sh.
+#
+# It runs on pull_request, so the check belongs to the pull request's head
+# commit and the gate can be tried on a pull request before it merges. The
+# workflow and match.sh are then the pull request's own, so a pull request
+# that edits them changes the gate that judges it. Changes under .github/
+# need the owner's review for that reason.
+#
+# Pull requests from forks get a read-only token, so the gate can't add or
+# remove labels there. A fork pull request that changes the socket path
+# always fails: a live-check:passed the reset step couldn't remove must not
+# pass a later run.
+#
+# Labels added with GITHUB_TOKEN start no new run. A label a person adds or
+# removes does, and that run sees the current labels.
+#
+# There is no cancel-in-progress: a later run cancelling a synchronize run
+# before its reset step would leave live-check:passed on the new head commit.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  live-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          sparse-checkout: .github
+          persist-credentials: false
+
+      - name: Test the path matching
+        run: bash .github/live-check/match_test.sh
+
+      # Not on a fork pull request: its read-only token can't remove the
+      # label, and a push there that doesn't touch the socket path must not
+      # fail. One that does fails in the next step.
+      - name: Reset live-check:passed on a new push
+        if: github.event.action == 'synchronize' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          has=$(gh api "repos/$REPO/issues/$PR/labels" --jq '[.[].name] | index("live-check:passed") != null')
+          if [ "$has" = true ]; then
+            gh api -X DELETE "repos/$REPO/issues/$PR/labels/live-check:passed" > /dev/null
+            echo "New head commit: removed live-check:passed."
+          fi
+
+      - name: Check the changed files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          FROM_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          # A renamed file counts under its old name too, so moving a socket
+          # file away still needs a live run.
+          gh api --paginate "repos/$REPO/pulls/$PR/files" \
+            --jq '.[] | .filename, (.previous_filename // empty)' > changed.txt
+          # The files API lists at most 3000 files. Fail closed if the list
+          # is shorter than the pull request's own count.
+          listed=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' | wc -l)
+          total=$(gh api "repos/$REPO/pulls/$PR" --jq .changed_files)
+          if [ "$listed" -ne "$total" ]; then
+            echo "::error::The API listed $listed of the $total changed files, so the gate can't check them all."
+            exit 1
+          fi
+          bash .github/live-check/match.sh < changed.txt | sort -u > matched.txt
+
+          if [ ! -s matched.txt ]; then
+            echo "No changed file is on the probe socket path. No live run needed."
+            exit 0
+          fi
+
+          echo "Changed files on the probe socket path:"
+          sed 's/^/  /' matched.txt
+
+          if [ "$FROM_FORK" = true ]; then
+            echo "::error::A pull request from a fork that changes the probe socket path can't pass this gate: its token can't manage the labels. The owner merges it by hand after a live run."
+            exit 1
+          fi
+
+          labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '[.[].name]')
+          if [ "$(jq 'index("agent:live-check") != null' <<<"$labels")" != true ]; then
+            gh api -X POST "repos/$REPO/issues/$PR/labels" -f 'labels[]=agent:live-check' > /dev/null
+            echo "Added agent:live-check."
+          fi
+
+          if [ "$(jq 'index("live-check:passed") != null' <<<"$labels")" = true ]; then
+            echo "live-check:passed is set: a live run is recorded for this head commit."
+            exit 0
+          fi
+
+          {
+            echo "### Live run needed"
+            echo
+            echo "This pull request changes the probe socket path:"
+            echo
+            # shellcheck disable=SC2016 # the backticks are Markdown
+            sed 's/^/- `/; s/$/`/' matched.txt
+            echo
+            echo "It needs a live run on macOS, and on Linux where the change applies, recorded on the pull request for head commit \`$HEAD_SHA\`. Then \`live-check:passed\` is added and this check passes."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::Live run needed: changes the probe socket path ($(paste -sd' ' matched.txt)). Add live-check:passed once a live run for $HEAD_SHA is recorded."
+          exit 1
