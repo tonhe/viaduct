@@ -19,7 +19,7 @@ Traditional `traceroute` shows one path. Real networks aren't single paths — t
 
 `via` replaces `traceroute`, `mtr`, and `paris-traceroute` with a live-updating TUI that shows packet loss, latency stats, reverse DNS, ASN enrichment, and all parallel paths through load-balanced networks. Trace up to 16 targets simultaneously — each gets its own session with independent port blocks and family selection.
 
-<img src="img/demo.gif" alt="via showing ECMP multipath trace with sparklines and ASN enrichment" width="900">
+<img src="img/demo.gif" alt="via tracing two targets in the network lab: focus moving between them, an ECMP split at hop 3, loss settling from N%? to measured and rate-limited (~N%†), the five display modes, column view and the final summary" width="900">
 
 [Install](#install) · [Quick Start](#quick-start) · [Features](#features) · [Display Modes](#display-modes) · [Themes](#themes) · [Flags](#flags)
 
