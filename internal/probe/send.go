@@ -1,3 +1,4 @@
+// Throwaway change to test the live-check gate (issue 254). Do not merge.
 package probe
 
 import (
