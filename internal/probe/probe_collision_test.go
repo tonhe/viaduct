@@ -980,14 +980,17 @@ func (c *cancellingPacketConn) SetReadDeadline(t time.Time) error            { r
 func (c *cancellingPacketConn) SetWriteDeadline(t time.Time) error           { return nil }
 
 func TestListenTCP_ViaFakeConn_ResultCtxCancelRace(t *testing.T) {
-	// Hit the ctx.Done() case in the inner select of listenTCP:
-	// the context is cancelled atomically after the SYN-ACK read completes,
-	// so when the inner select executes, ctx.Done() is ready and the
-	// zero-capacity results channel blocks.
+	// The context is cancelled as the SYN-ACK read completes, so the reply
+	// is matched to its probe after ctx has ended and listenTCP reaches the
+	// send with ctx already done. It must return without sending: nothing
+	// reads the zero-capacity results channel. The SYN-ACK acknowledges
+	// sequence 0 (ack = 1), the probe the test adds; with the ack left at 0
+	// the reply matched nothing and the send was never reached (viaduct#355).
 	synack := buildFakeTCPPacket(443, 44000, 0x12)
+	binary.BigEndian.PutUint32(synack[8:12], 1) // acknowledges our sequence 0
 
 	pm := newProbeMap()
-	key := probeKey{SrcPort: 44000, DstPort: 443, Seq: 0}
+	key := probeKey{SrcPort: 44000, DstPort: 443, Seq: tcpKeySeq(0)}
 	pm.add(key, 5, 0, time.Now(), ProbeTCPTTL)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1010,8 +1013,15 @@ func TestListenTCP_ViaFakeConn_ResultCtxCancelRace(t *testing.T) {
 
 	select {
 	case <-done:
-		// OK — goroutine exited (via outer or inner ctx.Done())
 	case <-time.After(3 * time.Second):
-		t.Error("listenTCP did not exit after context cancel")
+		t.Fatal("listenTCP did not exit after context cancel")
+	}
+	if got := tr.tcpRecv.matched.Load(); got != 1 {
+		t.Fatalf("tcpRecv.matched = %d, want 1: the SYN-ACK was not matched to its probe, so the send was never reached", got)
+	}
+	select {
+	case r := <-results:
+		t.Errorf("listenTCP sent %+v after the context ended", r)
+	default:
 	}
 }
