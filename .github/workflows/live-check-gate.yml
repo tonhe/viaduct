@@ -52,8 +52,11 @@ jobs:
       - name: Test the path matching
         run: bash .github/live-check/match_test.sh
 
+      # Not on a fork pull request: its read-only token can't remove the
+      # label, and a push there that doesn't touch the socket path must not
+      # fail. One that does fails in the next step.
       - name: Reset live-check:passed on a new push
-        if: github.event.action == 'synchronize'
+        if: github.event.action == 'synchronize' && github.event.pull_request.head.repo.full_name == github.repository
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

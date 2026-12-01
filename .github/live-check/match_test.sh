@@ -67,5 +67,22 @@ if [ "$got" != "$want" ]; then echo "FAIL: mixed list gave: $got"; fail=1; fi
 got=$(printf '' | bash "$here/match.sh")
 if [ -n "$got" ]; then echo "FAIL: empty input gave: $got"; fail=1; fi
 
+# Only test files: no output, exit 0 (the first grep selects nothing).
+got=$(printf '%s\n' internal/probe/send_test.go | bash "$here/match.sh")
+if [ -n "$got" ]; then echo "FAIL: a test file alone gave: $got"; fail=1; fi
+
+# A read error fails the script rather than reading as "no match": a
+# directory on stdin makes GNU grep, the runner's, exit 2. BusyBox grep reads
+# it without an error, so there the case is skipped.
+rc=0
+grep x < "$here" > /dev/null 2>&1 || rc=$?
+if [ "$rc" -gt 1 ]; then
+  if bash "$here/match.sh" < "$here" > /dev/null 2>&1; then
+    echo "FAIL: a read error was taken as no match"; fail=1
+  fi
+else
+  echo "skip: this grep reads a directory without an error"
+fi
+
 if [ "$fail" -ne 0 ]; then exit 1; fi
 echo "match.sh: all cases pass"

@@ -12,7 +12,8 @@
 #   internal/probe/tcp_recv*.
 # Test files (_test.go) are never on it.
 #
-# Exit status 0 whether or not anything matched. Bash 3.2 safe.
+# Exit status 0 whether or not anything matched, and not 0 when grep fails.
+# Bash 3.2 safe.
 set -euo pipefail
 
 names='(probe|echo|send|source_bind|checksum6)'
@@ -22,4 +23,13 @@ platform="(_${goos}(_${goarch})?|_${goarch})?"
 
 socket="^internal/probe/(${names}${platform}\\.go|proto_[^/]*\\.go|tcp_recv[^/]*)\$"
 
-grep -v '_test\.go$' | grep -E "$socket" || true
+# filter runs grep and accepts its status 1 (no line selected). A status of
+# 2 or more (a bad pattern, a read error) ends the script with that status,
+# so the gate fails rather than seeing no match.
+filter() {
+  local rc=0
+  grep "$@" || rc=$?
+  if [ "$rc" -gt 1 ]; then exit "$rc"; fi
+}
+
+filter -v '_test\.go$' | filter -E "$socket"
