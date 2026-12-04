@@ -46,7 +46,7 @@ The owner set these on 2026-11-28. Where a rule here is tighter than a delegatio
 8. **More the director does.** The owner added these on 2026-11-28:
    - **Nightly-loop pull requests labelled `risk:low`.** The director merges one when the pull request carries the `risk:low` label and every required check has passed on the head commit. D1's other conditions still apply to it. This is a merge only: the director does not push to it, edit it, retarget it or comment a fix round on it.
    - **Linux live checks.** The director runs Linux live checks in a container itself and records the result on the pull request as a container run. This adds to the tester's live check on macOS and does not replace it.
-   - **Release prep up to the tag.** The director does the steps `RELEASING.md` puts before the tag: the release issue's checklist, the check that `Tests` is green on `main` HEAD, and the draft release notes. It does not push the tag, approve the `release` environment or change a published release.
+   - **Release prep, and the tag on the owner's word.** The director does the steps `RELEASING.md` puts before the tag: the release issue's checklist, the check that `Tests` is green on `main` HEAD, and the draft release notes. When the owner says in chat that a release may go out, the director pushes that release's tag on the commit the release issue names, with Tests green on it, and approves the release environment for that run. It quotes the owner's words on the release issue. It does not change a published release.
    - **Closing fixed issues.** The director closes an issue that a merged pull request fixed, as D4 says.
 
 ## Dev
@@ -65,7 +65,7 @@ T2. **Post live-check results** as pull request comments.
 
 These always need the owner, each time:
 
-- pushing a release tag, approving the `release` environment, or changing a published release (`RELEASING.md`);
+- changing a published release, and pushing a tag or approving the `release` environment without the owner's go-ahead for that release (`RELEASING.md`);
 - writing a comment that begins "Owner decision", except the director under rule 3 of the owner's rules;
 - merging a pull request that touches the paths in D1's last line;
 - changing a nightly-loop pull request, or merging one that rule 8 of the owner's rules does not cover;
