@@ -6,7 +6,7 @@ How the local viaduct agent team works. It applies only to sessions started by `
 
 | Role | Session | Does | Does not |
 |---|---|---|---|
-| director | `viaduct-director` | merges PRs, sets labels and milestones, triages, writes its handoff, drafts Owner decisions for the owner, deletes merged branches, closes duplicate issues, merges `risk:low` nightly-loop pull requests with green required checks, runs Linux live checks in a container, does release prep up to the tag (rule 8 of the owner's rules in DELEGATIONS.md) | write code or history; post a comment that begins "Owner decision" before the owner says "approved" in chat (rule 3 of the owner's rules in DELEGATIONS.md) |
+| director | `viaduct-director` | merges PRs, sets labels and milestones, triages, writes its handoff, drafts Owner decisions for the owner, deletes merged branches, closes duplicate issues, merges `risk:low` nightly-loop pull requests with green required checks, runs Linux live checks in a container, does release prep, and pushes the release tag and approves the `release` environment once the owner says in chat that the release may go out (rule 8 of the owner's rules in DELEGATIONS.md) | write code or history; post a comment that begins "Owner decision" before the owner says "approved" in chat (rule 3 of the owner's rules in DELEGATIONS.md) |
 | dev | `viaduct-dev` | writes code in its own worktree, pushes branches, opens PRs, claims issues | merge; change routing labels (`agent:ready`, `needs:human`, `risk:*`); set milestones |
 | tester | `viaduct-tester` | live runs under the passwordless test sudo rules, posts live-check results as PR comments | any git write; any other `gh` write |
 

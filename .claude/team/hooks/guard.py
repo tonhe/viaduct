@@ -22,6 +22,8 @@ ROLES = ("director", "dev", "tester")
 ROUTING_LABEL = re.compile(r"^(agent:ready|needs:human|risk:.+)$")
 LOOP_BRANCH = re.compile(r"^(?:.*[:/])?issue-\d+$")
 MAIN_REF = re.compile(r"^(?:.*[:/])?(main|master)$")
+RELEASE_TAG = re.compile(r"^v\d+\.\d+\.\d+$")
+PENDING_DEPLOYMENTS = re.compile(r"^/?repos/[\w.\-]+/[\w.\-]+/actions/runs/\d+/pending_deployments$")
 TAG_REF = re.compile(r"^(?:.*:)?(?:refs/tags/.+|v\d[\w.\-]*)$")
 OWNER_DECISION = re.compile(r"owner[\W_]*decision", re.IGNORECASE)
 # Marks, in a command segment, the place where a command substitution was cut
@@ -225,6 +227,75 @@ def push_refs(args):
     return [a.lstrip("+") for a in positionals(args)]
 
 
+def director_tag_create(args):
+    """True for `git tag -a vX.Y.Z [-m MSG | -F FILE] [COMMIT]`: an annotated
+    release tag, created, never moved or deleted."""
+    annotated = False
+    pos = []
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in ("-a", "--annotate", "-s", "--sign"):
+            annotated = True
+        elif a in ("-m", "--message", "-F", "--file"):
+            if i + 1 >= len(args):
+                return False
+            i += 1
+        elif a.startswith(("--message=", "--file=")) or (a[:2] in ("-m", "-F") and len(a) > 2):
+            pass
+        elif a.startswith("-"):
+            return False
+        else:
+            pos.append(a)
+        i += 1
+    if not annotated or not 1 <= len(pos) <= 2:
+        return False
+    return bool(RELEASE_TAG.match(pos[0])) and all(not is_dynamic(p) for p in pos)
+
+
+def director_tag_push(args):
+    """True for `git push origin vX.Y.Z` or `git push origin refs/tags/vX.Y.Z`:
+    one named release tag, no options, no force, no refspec."""
+    if not args or any(a.startswith("-") for a in args):
+        return False
+    if len(args) != 2 or args[0] != "origin":
+        return False
+    ref = args[1]
+    if ref.startswith("refs/tags/"):
+        ref = ref[len("refs/tags/"):]
+    return bool(RELEASE_TAG.match(ref)) and not is_dynamic(args[1])
+
+
+def director_approves_deployment(args):
+    """True for a POST to repos/OWNER/REPO/actions/runs/N/pending_deployments
+    with state=approved: approving a waiting run, never rejecting it, and
+    with fields given on the command line, where the guard can read them."""
+    endpoints = [a for a in args[1:] if not a.startswith("-") and "pending_deployments" in a]
+    if len(endpoints) != 1 or not PENDING_DEPLOYMENTS.match(endpoints[0]):
+        return False
+    state = None
+    i = 1
+    while i < len(args):
+        a = args[i]
+        if a in ("--input",) or a.startswith("--input="):
+            return False
+        if a in ("-f", "-F", "--field", "--raw-field") and i + 1 < len(args):
+            kv = args[i + 1]
+            i += 1
+        elif a.startswith(("--field=", "--raw-field=")):
+            kv = a.split("=", 1)[1]
+        elif a[:2] in ("-f", "-F") and len(a) > 2:
+            kv = a[2:]
+        else:
+            kv = None
+        if kv is not None and kv.startswith("state="):
+            if state is not None:
+                return False
+            state = kv[len("state="):]
+        i += 1
+    return state == "approved"
+
+
 def check_git(role, argv):
     sub, args, global_opts = git_sub(argv)
 
@@ -268,7 +339,16 @@ def check_git(role, argv):
                 raise Block("issue-N branches belong to the nightly loop. Local roles never push to them.")
 
     # Every role: tags are releases, and a release needs the owner's go-ahead
-    # for that release (RELEASING.md). No standing delegation covers it.
+    # for that release (RELEASING.md). No standing delegation covers it. The
+    # director, once the owner has said in chat that a release may go out,
+    # creates that release's annotated tag and pushes that one tag
+    # (DELEGATIONS.md). The guard cannot see the owner's go-ahead, so it holds
+    # the director to the two narrow forms and blocks everything else: a
+    # lightweight, forced or deleted tag, and any push of more than one tag.
+    if role == "director" and sub == "tag" and director_tag_create(args):
+        return
+    if role == "director" and sub == "push" and director_tag_push(args):
+        return
     if sub == "tag":
         listing = not positionals(args) or any(f in args for f in ("-l", "--list", "-n", "--contains", "--points-at", "-v", "--verify"))
         if not listing:
@@ -694,8 +774,11 @@ def check_gh(role, argv, ctx=None):
     # Every role: releases and release approvals are the owner's.
     if group == "release" and not read:
         raise Block("changing a release is the owner's step, or theirs to grant per release.")
+    # The director approves the release environment for a release the owner
+    # has said may go out (DELEGATIONS.md). It never rejects one.
     if group == "api" and not read and any("pending_deployments" in a for a in args):
-        raise Block("approving a deployment is the owner's step, or theirs to grant per release.")
+        if not (role == "director" and director_approves_deployment(args)):
+            raise Block("approving a deployment is the owner's step, or theirs to grant per release.")
 
     if role == "tester":
         if read or (group == "pr" and verb == "comment"):
