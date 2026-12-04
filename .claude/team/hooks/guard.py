@@ -278,31 +278,60 @@ def director_tag_push(args):
 
 def director_approves_deployment(args):
     """True for a POST to repos/tonhe/viaduct/actions/runs/N/pending_deployments
-    with state=approved: approving a waiting run, never rejecting it, and
-    with fields given on the command line, where the guard can read them."""
+    with state=approved: approving a waiting run, never rejecting it. Every
+    field is given on the command line, where the guard can read it, and only
+    the endpoint's own fields are allowed: state, comment and environment_ids[]
+    (numbers). No value may start with "@": with -F, gh reads the file it
+    names into the field, and the approval comment would carry a local file's
+    contents. Any option other than -X POST and the field flags is refused."""
     endpoints = [a for a in args[1:] if not a.startswith("-") and "pending_deployments" in a]
     if len(endpoints) != 1 or not PENDING_DEPLOYMENTS.match(endpoints[0]):
         return False
-    state = None
+    fields = []
     i = 1
     while i < len(args):
         a = args[i]
-        if a in ("--input",) or a.startswith("--input="):
+        if is_dynamic(a):
             return False
-        if a in ("-f", "-F", "--field", "--raw-field") and i + 1 < len(args):
-            kv = args[i + 1]
+        if a in ("-X", "--method") and i + 1 < len(args):
+            if args[i + 1].upper() != "POST":
+                return False
+            i += 2
+            continue
+        if a.startswith("--method="):
+            if a.split("=", 1)[1].upper() != "POST":
+                return False
+        elif a.startswith("-X") and len(a) > 2:
+            if a[2:].upper() != "POST":
+                return False
+        elif a in ("-f", "-F", "--field", "--raw-field") and i + 1 < len(args):
+            fields.append(args[i + 1])
             i += 1
         elif a.startswith(("--field=", "--raw-field=")):
-            kv = a.split("=", 1)[1]
+            fields.append(a.split("=", 1)[1])
         elif a[:2] in ("-f", "-F") and len(a) > 2:
-            kv = a[2:]
-        else:
-            kv = None
-        if kv is not None and kv.startswith("state="):
+            fields.append(a[2:])
+        elif a.startswith("-"):
+            return False
+        elif a not in endpoints:
+            return False
+        i += 1
+    state = None
+    for kv in fields:
+        if is_dynamic(kv) or "=" not in kv:
+            return False
+        key, value = kv.split("=", 1)
+        if value.startswith("@"):
+            return False
+        if key == "state":
             if state is not None:
                 return False
-            state = kv[len("state="):]
-        i += 1
+            state = value
+        elif key == "environment_ids[]":
+            if not value.isdigit():
+                return False
+        elif key != "comment":
+            return False
     return state == "approved"
 
 
