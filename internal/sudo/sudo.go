@@ -10,7 +10,9 @@
 //     HOME says nothing either way.
 //   - MkdirAll, Create and Rewrite give the directories and files they create
 //     to SUDO_UID:SUDO_GID. Rewrite also gives back an existing file that is
-//     owned by root, for the config file via rewrites.
+//     owned by root, for the config file via rewrites. OpenAppend gives a
+//     log file it creates to SUDO_UID:SUDO_GID; an existing log keeps its
+//     owner.
 //   - ReadFile reads the config file only if it is a plain file of the user's
 //     or root's.
 //
@@ -327,6 +329,44 @@ func create(path string, fixRootOwned bool) (*os.File, error) {
 		f.Close()
 		_ = r.Remove(tmp)
 		return nil, err
+	}
+	return f, nil
+}
+
+// OpenAppend is os.OpenFile(path, O_APPEND|O_CREATE|O_WRONLY, perm), for a
+// log via appends to. Under sudo, a file it creates in a directory of the
+// user's (see usersDir) is given to the user who ran sudo, through its
+// descriptor; a file that existed is opened as before and keeps its owner.
+// A file it creates in a directory that is not the user's stays owned by
+// root, with one warning, since giving it away would hand the user a file
+// they could not have made there.
+func OpenAppend(path string, perm os.FileMode) (*os.File, error) {
+	const flags = os.O_APPEND | os.O_WRONLY
+	inv, ok := current()
+	if !ok {
+		return os.OpenFile(path, flags|os.O_CREATE, perm)
+	}
+	dir, name := filepath.Split(path)
+	if dir == "" {
+		dir = "."
+	}
+	r, theirs, err := usersDir(inv, dir)
+	if err != nil {
+		// The directory cannot be opened: os.OpenFile reports why.
+		return os.OpenFile(path, flags|os.O_CREATE, perm)
+	}
+	defer r.Close()
+	f, err := r.OpenFile(name, flags|os.O_CREATE|os.O_EXCL, perm)
+	if errors.Is(err, fs.ErrExist) {
+		return os.OpenFile(path, flags|os.O_CREATE, perm) // keeps its owner
+	}
+	if err != nil {
+		return nil, err
+	}
+	if theirs {
+		give(f, path, inv.uid, inv.gid)
+	} else {
+		warnOnce("append-dir", "sudo: %s is not in a directory of the user who ran sudo; it stays owned by root", path)
 	}
 	return f, nil
 }
