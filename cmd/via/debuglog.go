@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"sync"
 	"time"
 
 	"github.com/tonhe/viaduct/internal/probe"
+	"github.com/tonhe/viaduct/internal/sudo"
 	"github.com/tonhe/viaduct/internal/tui"
 )
 
@@ -37,9 +37,11 @@ func (d *debugLog) Printf(format string, args ...any) {
 }
 
 // openDebugLog opens path for appending, creating it if needed, and returns
-// the log and a function that closes the file.
+// the log and a function that closes the file. Under sudo, a log it creates
+// belongs to the user who ran sudo; an existing log keeps its owner
+// (sudo.OpenAppend).
 func openDebugLog(path string) (*debugLog, func(), error) {
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := sudo.OpenAppend(path, 0o644)
 	if err != nil {
 		return nil, nil, fmt.Errorf("debug log: %w", err)
 	}

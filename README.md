@@ -482,7 +482,7 @@ via -c 5 -o dot example.com | dot -Tsvg > path.svg
 
 **Under `sudo`** (since v0.4.0), on Linux and macOS, the files `via` writes belong to the user who ran `sudo`, not to root.
 - `~` in the table above is that user's home, looked up from `SUDO_USER` or `SUDO_UID`, not `$HOME`. On Linux, `sudo` sets `HOME` to root's.
-- The config file, an export from the TUI, and any directory `via` creates for them are owned by `SUDO_UID:SUDO_GID`.
+- The config file, an export from the TUI, and any directory `via` creates for them are owned by `SUDO_UID:SUDO_GID`. So is a `--debug-log` file that `via` creates in a directory of that user's; a debug log that already exists keeps its owner, and one created in another directory, `/tmp` for example, stays owned by root, with one warning on stderr.
 - A config file that root owns, left by an earlier `sudo via`, is given back to that user the next time settings are saved. Other files that already exist keep their owner.
 - `via` writes only in the user's own directories, or in a root-owned directory inside one of theirs, such as a `~/.config/via` left by an earlier `sudo via`. Root would otherwise create a file in other directories that the user couldn't. An export started from any other directory, `/tmp` or `/etc` for example, goes to the user's home instead (see [Exporting from the TUI](#exporting-from-the-tui)).
 - A config file or export that is a symlink is not written through, and a config file that is a symlink, or has a second name, isn't read: the save fails, or `via` reports the config error at startup. Without `sudo` both work as before.
