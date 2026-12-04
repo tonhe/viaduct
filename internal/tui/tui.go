@@ -3,6 +3,7 @@ package tui
 
 import (
 	"fmt"
+	"io"
 	"net"
 	"runtime"
 	"sort"
@@ -2025,18 +2026,19 @@ func (m Model) exportCmd() tea.Cmd {
 			if err != nil {
 				return ExportDoneMsg{Err: err}
 			}
-			defer f.Close()
 
-			switch format {
-			case "json":
-				err = export.WriteJSONMulti(f, mr)
-			case "csv":
-				err = export.WriteCSVMulti(f, mr)
-			case "dot":
-				err = export.WriteDOTMulti(f, mr)
-			default:
-				err = fmt.Errorf("unknown export format %q", format)
-			}
+			err = writeAndClose(f, func(w io.Writer) error {
+				switch format {
+				case "json":
+					return export.WriteJSONMulti(w, mr)
+				case "csv":
+					return export.WriteCSVMulti(w, mr)
+				case "dot":
+					return export.WriteDOTMulti(w, mr)
+				default:
+					return fmt.Errorf("unknown export format %q", format)
+				}
+			})
 			return ExportDoneMsg{Path: filename, Err: err, Redirected: redirected}
 		}
 	}
@@ -2070,20 +2072,33 @@ func (m Model) exportCmd() tea.Cmd {
 		if err != nil {
 			return ExportDoneMsg{Err: err}
 		}
-		defer f.Close()
 
-		switch format {
-		case "json":
-			err = export.WriteJSON(f, report)
-		case "csv":
-			err = export.WriteCSV(f, report)
-		case "dot":
-			err = export.WriteDOT(f, report)
-		default:
-			err = fmt.Errorf("unknown export format %q", format)
-		}
+		err = writeAndClose(f, func(w io.Writer) error {
+			switch format {
+			case "json":
+				return export.WriteJSON(w, report)
+			case "csv":
+				return export.WriteCSV(w, report)
+			case "dot":
+				return export.WriteDOT(w, report)
+			default:
+				return fmt.Errorf("unknown export format %q", format)
+			}
+		})
 		return ExportDoneMsg{Path: filename, Err: err, Redirected: redirected}
 	}
+}
+
+// writeAndClose writes an export to f and closes it. It returns the write's
+// error or, when the write succeeded, the close's: a write that fails only at
+// close (a delayed write error on a full disk or a network filesystem) would
+// otherwise leave a short file reported as exported (viaduct#346).
+func writeAndClose(f io.WriteCloser, write func(io.Writer) error) error {
+	err := write(f)
+	if cerr := f.Close(); err == nil && cerr != nil {
+		err = fmt.Errorf("close: %w", cerr)
+	}
+	return err
 }
 
 // exportFormat returns the format the export key writes: export_format from

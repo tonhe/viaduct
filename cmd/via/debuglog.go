@@ -43,7 +43,16 @@ func openDebugLog(path string) (*debugLog, func(), error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("debug log: %w", err)
 	}
-	return newDebugLog(f), func() { f.Close() }, nil
+	return newDebugLog(f), func() { closeDebugLogFile(f, os.Stderr) }, nil
+}
+
+// closeDebugLogFile closes the debug log and reports a failed close on
+// stderr: a delayed write error shows only there, and the log may be short
+// (viaduct#346).
+func closeDebugLogFile(c io.Closer, stderr io.Writer) {
+	if err := c.Close(); err != nil {
+		fmt.Fprintf(stderr, "warning: debug log: close: %v\n", err)
+	}
 }
 
 // applyDebugLog wires --debug-log into the probe config every target is
