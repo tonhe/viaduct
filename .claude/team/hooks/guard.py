@@ -23,6 +23,10 @@ ROUTING_LABEL = re.compile(r"^(agent:ready|needs:human|risk:.+)$")
 LOOP_BRANCH = re.compile(r"^(?:.*[:/])?issue-\d+$")
 MAIN_REF = re.compile(r"^(?:.*[:/])?(main|master)$")
 RELEASE_TAG = re.compile(r"^v\d+\.\d+\.\d+$")
+# What a director's release tag may point at: a commit, written so git itself
+# refuses anything else. `^{commit}` peels to a commit or fails, so a tag can't
+# be put on a blob the director wrote (a file's contents in a public tag).
+TAG_TARGET = re.compile(r"^(?:[0-9a-f]{7,40}|HEAD|origin/main)\^\{commit\}$")
 PENDING_DEPLOYMENTS = re.compile(r"^/?repos/tonhe/viaduct/actions/runs/\d+/pending_deployments$")
 TAG_REF = re.compile(r"^(?:.*:)?(?:refs/tags/.+|v\d[\w.\-]*)$")
 OWNER_DECISION = re.compile(r"owner[\W_]*decision", re.IGNORECASE)
@@ -228,9 +232,11 @@ def push_refs(args):
 
 
 def director_tag_create(args):
-    """True for `git tag -a vX.Y.Z [-m MSG] [COMMIT]`: an annotated release
-    tag, created, never moved or deleted. The message is inline: a message
-    file (-F) would let a pushed tag carry any local file's contents."""
+    """True for `git tag -a vX.Y.Z [-m MSG] [SHA^{commit}]`: an annotated
+    release tag, created, never moved or deleted. The message is inline: a
+    message file (-F) would let a pushed tag carry any local file's contents.
+    With no target the tag is on HEAD, which is a commit; a named target must
+    match TAG_TARGET."""
     annotated = False
     pos = []
     i = 0
@@ -251,7 +257,9 @@ def director_tag_create(args):
         i += 1
     if not annotated or not 1 <= len(pos) <= 2:
         return False
-    return bool(RELEASE_TAG.match(pos[0])) and all(not is_dynamic(p) for p in pos)
+    if any(is_dynamic(p) for p in pos) or not RELEASE_TAG.match(pos[0]):
+        return False
+    return len(pos) == 1 or bool(TAG_TARGET.match(pos[1]))
 
 
 def director_tag_push(args):

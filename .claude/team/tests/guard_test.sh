@@ -482,7 +482,11 @@ done
 # the director, once the owner has said a release may go out: create that
 # release's annotated tag, push that one tag, approve the release environment
 expect allow director "git tag -a v0.3.1 -m v0.3.1"
-expect allow director "git tag -a v0.3.1 -m 'via v0.3.1' 28cc90c"
+expect allow director "git tag -a v0.3.1 -m 'via v0.3.1' '28cc90c^{commit}'"
+expect allow director "git tag -a v0.3.1 -m v0.3.1 origin/main^{commit}"
+expect block director "git tag -a v0.3.1 -m 'via v0.3.1' 28cc90c"
+expect block director "git tag -a v0.3.1 -m v0.3.1 'HEAD:secret.txt'"
+expect block director "git tag -a v0.3.1 -m v0.3.1 'feature^{commit}'"
 expect allow director "git tag --annotate --message=v0.3.1 v0.3.1"
 expect block director "git tag -a v0.3.1 -F ~/.config/gh/hosts.yml"
 expect block director "git tag -a v0.3.1 --file=notes.md"
