@@ -91,6 +91,34 @@ func TestOpenDebugLog_UnwritablePathIsAnError(t *testing.T) {
 	}
 }
 
+// A failed close of the debug log is reported on stderr (viaduct#346).
+func TestCloseDebugLogFile_ReportsAFailedClose(t *testing.T) {
+	f, err := os.Create(filepath.Join(t.TempDir(), "via-debug.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// A second close fails.
+	var stderr bytes.Buffer
+	closeDebugLogFile(f, &stderr)
+	if got := stderr.String(); !strings.HasPrefix(got, "warning: debug log: close: ") || !strings.HasSuffix(got, "\n") {
+		t.Errorf("stderr = %q, want a debug log close warning", got)
+	}
+
+	// A clean close prints nothing.
+	g, err := os.Create(filepath.Join(t.TempDir(), "via-debug.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr.Reset()
+	closeDebugLogFile(g, &stderr)
+	if stderr.Len() != 0 {
+		t.Errorf("stderr = %q after a clean close, want nothing", stderr.String())
+	}
+}
+
 // The --debug-log flag reaches every target's probe config.
 func TestApplyDebugLog_SetsDebugfOnTheBaseConfig(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "via-debug.log")

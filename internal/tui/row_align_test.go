@@ -130,9 +130,12 @@ func seedAlignHops(s *TargetSession, hops []alignHop, numPaths int) {
 	s.maxTTLHit = last.ttl
 }
 
-// withAlignHops seeds the focused session with the hop mix.
+// withAlignHops seeds the focused session with the hop mix. DNS lookups are
+// on, so a node with no hostname is a lookup still pending and its Hostname
+// cell holds "...".
 func withAlignHops(family int, ecmp bool, numPaths int) testOpt {
 	return func(m *Model) {
+		m.dnsEnabled = true
 		seedAlignHops(m.sessions[0], alignHops(family, ecmp), numPaths)
 	}
 }

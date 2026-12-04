@@ -3,6 +3,7 @@ package tui
 
 import (
 	"fmt"
+	"io"
 	"net"
 	"runtime"
 	"sort"
@@ -286,6 +287,25 @@ func New(target string, targetIP net.IP, cfg probe.Config, version string, proto
 		config:     appCfg,
 		viewMode:   startViewMode(appCfg),
 	}
+}
+
+// hostnameCell returns what the Hostname column shows for ip: known, the
+// name recorded on the node, or the name the resolver found; otherwise "..."
+// while a reverse lookup is still pending, and blank when DNS lookups are off
+// or the lookup has finished with no name, as in report mode and the exit
+// summary.
+func (m Model) hostnameCell(known string, ip net.IP) string {
+	if known != "" {
+		return known
+	}
+	if !m.dnsEnabled || m.resolver == nil {
+		return ""
+	}
+	name, done := m.resolver.Lookup(ip)
+	if !done {
+		return "..."
+	}
+	return name
 }
 
 // Resolver returns the resolver so main.go can submit IPs for resolution.
@@ -1244,16 +1264,7 @@ func (m Model) renderHop(h *hop.Hop, deltas []time.Duration, maxDeltaTTL int) st
 
 	// Hostname
 	if layout.showHostname {
-		hostname := h.GetHostname()
-		if hostname == "" {
-			if name, ok := m.resolver.Lookup(ip); ok && name != "" {
-				hostname = name
-			}
-		}
-		hostname = truncateCells(hostname, layout.hostnameWidth)
-		if hostname == "" {
-			hostname = "..."
-		}
+		hostname := truncateCells(m.hostnameCell(h.GetHostname(), ip), layout.hostnameWidth)
 		parts = append(parts, hostStyle().Render(padCell(hostname, layout.hostnameWidth)))
 	}
 
@@ -1394,16 +1405,7 @@ func (m Model) renderDivergentHop(h *hop.Hop, deltas []time.Duration, maxDeltaTT
 
 		// Hostname
 		if layout.showHostname {
-			hostname := node.GetHostname()
-			if hostname == "" {
-				if name, ok := m.resolver.Lookup(ip); ok && name != "" {
-					hostname = name
-				}
-			}
-			hostname = truncateCells(hostname, layout.hostnameWidth)
-			if hostname == "" {
-				hostname = "..."
-			}
+			hostname := truncateCells(m.hostnameCell(node.GetHostname(), ip), layout.hostnameWidth)
 			parts = append(parts, hostStyle().Render(padCell(hostname, layout.hostnameWidth)))
 		}
 
@@ -2025,18 +2027,19 @@ func (m Model) exportCmd() tea.Cmd {
 			if err != nil {
 				return ExportDoneMsg{Err: err}
 			}
-			defer f.Close()
 
-			switch format {
-			case "json":
-				err = export.WriteJSONMulti(f, mr)
-			case "csv":
-				err = export.WriteCSVMulti(f, mr)
-			case "dot":
-				err = export.WriteDOTMulti(f, mr)
-			default:
-				err = fmt.Errorf("unknown export format %q", format)
-			}
+			err = writeAndClose(f, func(w io.Writer) error {
+				switch format {
+				case "json":
+					return export.WriteJSONMulti(w, mr)
+				case "csv":
+					return export.WriteCSVMulti(w, mr)
+				case "dot":
+					return export.WriteDOTMulti(w, mr)
+				default:
+					return fmt.Errorf("unknown export format %q", format)
+				}
+			})
 			return ExportDoneMsg{Path: filename, Err: err, Redirected: redirected}
 		}
 	}
@@ -2070,20 +2073,33 @@ func (m Model) exportCmd() tea.Cmd {
 		if err != nil {
 			return ExportDoneMsg{Err: err}
 		}
-		defer f.Close()
 
-		switch format {
-		case "json":
-			err = export.WriteJSON(f, report)
-		case "csv":
-			err = export.WriteCSV(f, report)
-		case "dot":
-			err = export.WriteDOT(f, report)
-		default:
-			err = fmt.Errorf("unknown export format %q", format)
-		}
+		err = writeAndClose(f, func(w io.Writer) error {
+			switch format {
+			case "json":
+				return export.WriteJSON(w, report)
+			case "csv":
+				return export.WriteCSV(w, report)
+			case "dot":
+				return export.WriteDOT(w, report)
+			default:
+				return fmt.Errorf("unknown export format %q", format)
+			}
+		})
 		return ExportDoneMsg{Path: filename, Err: err, Redirected: redirected}
 	}
+}
+
+// writeAndClose writes an export to f and closes it. It returns the write's
+// error or, when the write succeeded, the close's: a write that fails only at
+// close (a delayed write error on a full disk or a network filesystem) would
+// otherwise leave a short file reported as exported (viaduct#346).
+func writeAndClose(f io.WriteCloser, write func(io.Writer) error) error {
+	err := write(f)
+	if cerr := f.Close(); err == nil && cerr != nil {
+		err = fmt.Errorf("close: %w", cerr)
+	}
+	return err
 }
 
 // exportFormat returns the format the export key writes: export_format from

@@ -37,10 +37,17 @@ func defaultLookup(ctx context.Context, ip net.IP) (string, error) {
 
 // New creates a resolver with the given number of worker goroutines.
 func New(workers int) *Resolver {
+	return NewWithLookup(workers, defaultLookup)
+}
+
+// NewWithLookup creates a resolver that resolves addresses with lookup instead
+// of the system resolver. lookup returns the name for ip, or "" or an error
+// when it has none; either way the lookup counts as finished.
+func NewWithLookup(workers int, lookup func(ctx context.Context, ip net.IP) (string, error)) *Resolver {
 	return &Resolver{
 		workers:    workers,
 		reqCh:      make(chan net.IP, 256),
-		lookupFunc: defaultLookup,
+		lookupFunc: lookup,
 	}
 }
 
