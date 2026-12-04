@@ -238,8 +238,8 @@ func TestProbeSockets_EveryOpenGoesThroughBindToSource(t *testing.T) {
 	}
 	sort.Strings(bound)
 	// The ICMP probe socket (Run), the echo tier's socket (openEchoSocket) and
-	// the UDP or TCP send socket (run).
-	want := []string{"probe.go:Tracer.Run", "probe.go:Tracer.openEchoSocket", "probe.go:Tracer.run"}
+	// the UDP or TCP send socket (runProtocol).
+	want := []string{"probe.go:Tracer.Run", "probe.go:Tracer.openEchoSocket", "probe.go:Tracer.runProtocol"}
 	if strings.Join(bound, " ") != strings.Join(want, " ") {
 		t.Errorf("sockets opened through bindToSource in %v, want exactly %v", bound, want)
 	}

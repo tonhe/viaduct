@@ -428,30 +428,36 @@ func (t *Tracer) runListening(ctx context.Context, conn *icmp.PacketConn, lconn 
 		<-listenerDone
 	}()
 
+	return t.run(ctx, conn, results)
+}
+
+// run is the send loop: it runs the rounds of the trace with the configured
+// protocol and, after the auto fallback, with ICMP.
+func (t *Tracer) run(ctx context.Context, conn *icmp.PacketConn, results chan<- Result) error {
+	// rounds is the number of rounds run so far. It carries across the one
+	// restart after the auto fallback, so MaxRounds counts every round of the
+	// trace, those before the switch included (viaduct#400).
+	rounds := 0
 	for {
-		err := t.run(ctx, conn, results)
+		restart, err := t.runProtocol(ctx, conn, results, &rounds)
 		if err != nil {
 			return err
 		}
-		// Check if we returned due to context cancellation
-		select {
-		case <-ctx.Done():
+		// runProtocol asks for a restart once, in the round the auto
+		// fallback switched to ICMP. The listener goes on on the same ICMP
+		// socket, and runProtocol opens the fallback protocol's sockets.
+		if !restart || ctx.Err() != nil {
 			return nil
-		default:
 		}
-		// If auto-fallback happened, run() returned nil to signal restart.
-		// The listen goroutine continues on the same ICMP socket.
-		// run() will open new send sockets for the fallback protocol.
-		auto, ok := t.cfg.Protocol.(*AutoSelector)
-		if !ok || !auto.HasSwitched() {
-			return nil // Normal completion
-		}
-		// Continue loop — run() will re-enter with ICMP send sockets
 	}
 }
 
-// run is the protocol-agnostic send loop.
-func (t *Tracer) run(ctx context.Context, conn *icmp.PacketConn, results chan<- Result) error {
+// runProtocol is the protocol-agnostic send loop for the current protocol.
+// rounds is the number of rounds run so far, which it advances. It returns
+// restart true when the auto fallback has switched to ICMP: run then calls it
+// again, and it goes on from the round after the switch with the fallback
+// protocol's sockets.
+func (t *Tracer) runProtocol(ctx context.Context, conn *icmp.PacketConn, results chan<- Result, rounds *int) (restart bool, err error) {
 	proto := t.cfg.Protocol
 
 	// icmpProto builds the tier-1 ICMP TTL probe every round, regardless of
@@ -482,11 +488,11 @@ func (t *Tracer) run(ctx context.Context, conn *icmp.PacketConn, results chan<- 
 	// buildCfg is the config the primary probes are built with.
 	buildCfg := t.cfg
 
-	// TCP listeners started by this run. When run returns, the deferred
-	// closes of their sources (registered below, so run first) and the
-	// cancel stop them, and run waits for them: nothing this run started
+	// TCP listeners started by this call. When runProtocol returns, the
+	// deferred closes of their sources (registered below, so run first) and
+	// the cancel stop them, and it waits for them: nothing this call started
 	// sends on results after it returns (viaduct#231). The cancel matters
-	// when ctx has not ended: run returns at the last round or to fall back
+	// when ctx has not ended: it returns at the last round or to fall back
 	// to another protocol, and a listener blocked on a send would otherwise
 	// wait for a reader.
 	listenCtx, stopListeners := context.WithCancel(ctx)
@@ -511,7 +517,7 @@ func (t *Tracer) run(ctx context.Context, conn *icmp.PacketConn, results chan<- 
 			defer cleanup()
 		}
 		if err != nil {
-			return err
+			return false, err
 		}
 		if icmpSnd == nil {
 			icmpSnd = snd
@@ -521,7 +527,7 @@ func (t *Tracer) run(ctx context.Context, conn *icmp.PacketConn, results chan<- 
 		if proto.Name() == "tcp" && t.newTCPSource != nil {
 			src, closeSrc, err := t.tcpSource(nil)
 			if err != nil {
-				return err
+				return false, err
 			}
 			defer closeSrc()
 			startTCPListener(src)
@@ -542,7 +548,7 @@ func (t *Tracer) run(ctx context.Context, conn *icmp.PacketConn, results chan<- 
 			}
 			rawConn, err := bindToSource(t, proto.Name()+" send socket", net.ListenPacket)(rawProto, RawListenAddr(t.cfg.IPVersion))
 			if err != nil {
-				return fmt.Errorf("raw %s socket: %w", proto.Name(), err)
+				return false, fmt.Errorf("raw %s socket: %w", proto.Name(), err)
 			}
 			// IPv6: the kernel fills the probe checksum (checksum6.go).
 			rawConn, buildCfg.kernelChecksum = t.prepareSendSocket(realSendSocketOps, rawProto, rawConn)
@@ -554,7 +560,7 @@ func (t *Tracer) run(ctx context.Context, conn *icmp.PacketConn, results chan<- 
 			if proto.Name() == "tcp" {
 				src, closeSrc, err := t.tcpSource(rawConn)
 				if err != nil {
-					return err
+					return false, err
 				}
 				defer closeSrc()
 				defer t.logTCPReceive("at exit")
@@ -570,7 +576,11 @@ func (t *Tracer) run(ctx context.Context, conn *icmp.PacketConn, results chan<- 
 
 	dst := &net.IPAddr{IP: t.target}
 	seq := 0
-	round := 0
+	// round counts the rounds of the whole trace, 0-indexed; first is the
+	// first round of this call, after a restart the first one in ICMP mode.
+	round := *rounds
+	first := round
+	defer func() { *rounds = round }()
 
 	for {
 		maxTTL := t.cfg.MaxHops
@@ -583,7 +593,7 @@ func (t *Tracer) run(ctx context.Context, conn *icmp.PacketConn, results chan<- 
 			// Cheap context/pause check per TTL — before tier 1.
 			select {
 			case <-ctx.Done():
-				return nil
+				return false, nil
 			default:
 			}
 			if atomic.LoadInt32(&t.Paused) == 1 {
@@ -622,7 +632,7 @@ func (t *Tracer) run(ctx context.Context, conn *icmp.PacketConn, results chan<- 
 				for flow := 0; flow < numPaths; flow++ {
 					select {
 					case <-ctx.Done():
-						return nil
+						return false, nil
 					default:
 					}
 
@@ -669,7 +679,9 @@ func (t *Tracer) run(ctx context.Context, conn *icmp.PacketConn, results chan<- 
 		// Tier 3: budgeted ICMP Echo Requests at full TTL for ground-truth
 		// reachability. Skipped on round 0; starts round 2 (index >= 1) so
 		// the first round establishes hop reachability before echoes begin.
-		if round >= 1 && icmpSnd != nil {
+		// After the auto fallback the counts start again, and so does this:
+		// echoes from the second round in ICMP mode.
+		if round-first >= 1 && icmpSnd != nil {
 			t.sendEchoes(echoSnd, &seq)
 		}
 
@@ -683,22 +695,27 @@ func (t *Tracer) run(ctx context.Context, conn *icmp.PacketConn, results chan<- 
 		// Sweep stale probe entries that never received a response
 		t.pm.sweep(2 * t.cfg.Timeout)
 
-		// Auto-fallback: after 3 rounds with no responses, switch to ICMP
-		if round >= 2 { // 0-indexed, so round 2 = 3rd round
-			t.checkAutoFallback()
-		}
-
-		// If auto-fallback triggered, close this round and signal Run() to
-		// restart with new sockets for the fallback protocol.
-		if auto, ok := t.cfg.Protocol.(*AutoSelector); ok && auto.HasSwitched() {
-			if t.OnRoundEnd != nil {
-				t.OnRoundEnd()
-			}
-			return nil
-		}
-
 		round++
 		lastRound := t.cfg.MaxRounds > 0 && round >= t.cfg.MaxRounds
+
+		// Auto fallback: after 3 rounds with no responses, switch to ICMP
+		// (viaduct#400).
+		if round >= 3 && t.checkAutoFallback() {
+			// The round open at the switch is not closed: its counts were
+			// reset with the others (OnProtocolSwitch), so no OnRoundEnd. It
+			// still counts toward MaxRounds, and when it was the last one the
+			// trace ends here. Otherwise the interval is waited as after any
+			// round, then run calls runProtocol again with the ICMP sockets.
+			if lastRound {
+				return false, nil
+			}
+			select {
+			case <-ctx.Done():
+				return false, nil
+			case <-time.After(t.cfg.RoundDelay):
+			}
+			return true, nil
+		}
 
 		// Close the round only AFTER the inter-round pause. Responses come back
 		// through an async pipeline (listener → results channel → UI), so
@@ -711,7 +728,7 @@ func (t *Tracer) run(ctx context.Context, conn *icmp.PacketConn, results chan<- 
 			if t.OnRoundEnd != nil {
 				t.OnRoundEnd()
 			}
-			return nil
+			return false, nil
 		case <-time.After(t.cfg.RoundDelay):
 		}
 		// No round follows the last one to pick up its late replies, so it
@@ -725,7 +742,7 @@ func (t *Tracer) run(ctx context.Context, conn *icmp.PacketConn, results chan<- 
 			t.OnRoundEnd()
 		}
 		if lastRound {
-			return nil
+			return false, nil
 		}
 	}
 }
@@ -944,14 +961,20 @@ func (s *rawSender) WriteTo(b []byte, dst net.Addr) (int, error) { return s.conn
 // SetWriteDeadline bounds the next write on the raw UDP or TCP socket.
 func (s *rawSender) SetWriteDeadline(t time.Time) error { return s.conn.SetWriteDeadline(t) }
 
-// checkAutoFallback switches from UDP to ICMP if no responses have been received.
-func (t *Tracer) checkAutoFallback() {
+// checkAutoFallback switches from UDP to ICMP if no responses have been
+// received, and reports whether it switched. It switches at most once.
+//
+// OnProtocolSwitch is called before it returns, in the round open at the
+// switch, before any ICMP-mode probe is sent. The caller resets every hop's
+// counts there, as the r key does: the rounds before the switch measured
+// another protocol, and their unanswered UDP probes are not loss.
+func (t *Tracer) checkAutoFallback() bool {
 	auto, ok := t.cfg.Protocol.(*AutoSelector)
 	if !ok || auto.HasSwitched() {
-		return
+		return false
 	}
 	if atomic.LoadInt32(&t.responseCount) > 0 {
-		return // got responses, no need to switch
+		return false // got responses, no need to switch
 	}
 	// No responses — fallback to ICMP
 	auto.Fallback()
@@ -959,6 +982,7 @@ func (t *Tracer) checkAutoFallback() {
 	if t.cfg.OnProtocolSwitch != nil {
 		t.cfg.OnProtocolSwitch("icmp")
 	}
+	return true
 }
 
 // listen reads ICMP messages and matches them to outstanding probes, in

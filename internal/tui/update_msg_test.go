@@ -389,6 +389,32 @@ func TestOnTick(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestOnProtocolSwitch(t *testing.T) {
+	// The auto fallback restarts the session's counts, as r does, and the
+	// debug log records the switch with the round it came in (viaduct#400).
+	t.Run("restarts the session's counts and logs the switch", func(t *testing.T) {
+		s, sink := debugSim(withAlertEngine(35, 0, 3))
+		s.round(3, false)
+		s.round(3, false)
+		sess := s.m.sessions[0]
+		sess.probeCount = 42
+		sess.unsentRounds = 2
+		sess.alertEngine.consecutiveBad = 2
+		sess.alertEngine.peakLoss = 50
+
+		m2, _ := s.m.onProtocolSwitch(ProtocolSwitchMsg{NewProtocol: "icmp"})
+		got := m2.sessions[0]
+		if got.probeCount != 0 || got.unsentRounds != 0 {
+			t.Errorf("probeCount %d, unsentRounds %d after the switch, want 0 and 0", got.probeCount, got.unsentRounds)
+		}
+		if got.alertEngine.consecutiveBad != 0 || got.alertEngine.peakLoss != 0 {
+			t.Errorf("the alert engine kept %d bad rounds and a %.0f%% peak across the switch", got.alertEngine.consecutiveBad, got.alertEngine.peakLoss)
+		}
+		want := "[192.0.2.1] round 3: no reply to any probe, switched to ICMP: this round is not counted, and every hop's counts restart"
+		if lines := sink.containing("switched to"); len(lines) != 1 || lines[0] != want {
+			t.Errorf("debug log lines for the switch: %q, want [%q]", lines, want)
+		}
+	})
+
 	t.Run("sets switchStatusMsg and switchStatusTime", func(t *testing.T) {
 		m := newTestModel()
 		before := time.Now()
