@@ -63,7 +63,7 @@ A cell's color is its RTT's deviation above the median of the latency-bearing ce
 | Glyph | Where | Meaning |
 |---|---|---|
 | `*` | hop row, pane row | no reply from this TTL |
-| `...` | Hostname, ASN | lookup still pending |
+| `...` | Hostname, ASN | lookup still pending. With DNS lookups off (`-n`, `dns_lookups = false`), and once a reverse lookup has finished with no name, the Hostname cell is blank, as in report mode and the exit summary. |
 | `-` | any stat cell | no value (no samples, or not shown for a secondary ECMP node) |
 | `~N%†` | Loss% | hop is rate-limited. The figure is the loss of direct echoes to the hop. |
 | `N%?` | Loss% | the hop has loss and its cause is not yet known: it may be rate limiting or real. Dimmed. |
