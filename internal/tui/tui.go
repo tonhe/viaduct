@@ -288,6 +288,25 @@ func New(target string, targetIP net.IP, cfg probe.Config, version string, proto
 	}
 }
 
+// hostnameCell returns what the Hostname column shows for ip: known, the
+// name recorded on the node, or the name the resolver found; otherwise "..."
+// while a reverse lookup is still pending, and blank when DNS lookups are off
+// or the lookup has finished with no name, as in report mode and the exit
+// summary.
+func (m Model) hostnameCell(known string, ip net.IP) string {
+	if known != "" {
+		return known
+	}
+	if !m.dnsEnabled || m.resolver == nil {
+		return ""
+	}
+	name, done := m.resolver.Lookup(ip)
+	if !done {
+		return "..."
+	}
+	return name
+}
+
 // Resolver returns the resolver so main.go can submit IPs for resolution.
 func (m *Model) Resolver() *resolve.Resolver {
 	return m.resolver
@@ -1244,16 +1263,7 @@ func (m Model) renderHop(h *hop.Hop, deltas []time.Duration, maxDeltaTTL int) st
 
 	// Hostname
 	if layout.showHostname {
-		hostname := h.GetHostname()
-		if hostname == "" {
-			if name, ok := m.resolver.Lookup(ip); ok && name != "" {
-				hostname = name
-			}
-		}
-		hostname = truncateCells(hostname, layout.hostnameWidth)
-		if hostname == "" {
-			hostname = "..."
-		}
+		hostname := truncateCells(m.hostnameCell(h.GetHostname(), ip), layout.hostnameWidth)
 		parts = append(parts, hostStyle().Render(padCell(hostname, layout.hostnameWidth)))
 	}
 
@@ -1394,16 +1404,7 @@ func (m Model) renderDivergentHop(h *hop.Hop, deltas []time.Duration, maxDeltaTT
 
 		// Hostname
 		if layout.showHostname {
-			hostname := node.GetHostname()
-			if hostname == "" {
-				if name, ok := m.resolver.Lookup(ip); ok && name != "" {
-					hostname = name
-				}
-			}
-			hostname = truncateCells(hostname, layout.hostnameWidth)
-			if hostname == "" {
-				hostname = "..."
-			}
+			hostname := truncateCells(m.hostnameCell(node.GetHostname(), ip), layout.hostnameWidth)
 			parts = append(parts, hostStyle().Render(padCell(hostname, layout.hostnameWidth)))
 		}
 

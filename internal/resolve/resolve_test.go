@@ -58,6 +58,38 @@ func docIP(suffix int) net.IP {
 // Existing tests (preserved)
 // ---------------------------------------------------------------------------
 
+// TestNewWithLookup checks that the resolver uses the given lookup, and that a
+// lookup with no name is cached as finished ("", true) without a Result.
+func TestNewWithLookup(t *testing.T) {
+	named := docIP(10)
+	unnamed := docIP(11)
+	r := NewWithLookup(1, func(_ context.Context, ip net.IP) (string, error) {
+		if ip.Equal(named) {
+			return "hop.example.com.", nil
+		}
+		return "", errors.New("no PTR record")
+	})
+	results := make(chan Result, 4)
+	cancel := startResolver(t, r, results)
+	defer cancel()
+
+	if !r.Submit(unnamed) {
+		t.Fatal("Submit(unnamed) = false, want true")
+	}
+	if !r.Submit(named) {
+		t.Fatal("Submit(named) = false, want true")
+	}
+	res := waitResult(t, results, 2*time.Second)
+	if !res.IP.Equal(named) || res.Hostname != "hop.example.com" {
+		t.Fatalf("result = %v %q, want %v hop.example.com", res.IP, res.Hostname, named)
+	}
+	// One worker handles requests in order, so unnamed has finished too.
+	name, ok := r.Lookup(unnamed)
+	if !ok || name != "" {
+		t.Fatalf("Lookup(unnamed) = %q, %v, want \"\", true", name, ok)
+	}
+}
+
 func TestCacheHitMiss(t *testing.T) {
 	r := New(4)
 
