@@ -23,7 +23,7 @@ ROUTING_LABEL = re.compile(r"^(agent:ready|needs:human|risk:.+)$")
 LOOP_BRANCH = re.compile(r"^(?:.*[:/])?issue-\d+$")
 MAIN_REF = re.compile(r"^(?:.*[:/])?(main|master)$")
 RELEASE_TAG = re.compile(r"^v\d+\.\d+\.\d+$")
-PENDING_DEPLOYMENTS = re.compile(r"^/?repos/[\w.\-]+/[\w.\-]+/actions/runs/\d+/pending_deployments$")
+PENDING_DEPLOYMENTS = re.compile(r"^/?repos/tonhe/viaduct/actions/runs/\d+/pending_deployments$")
 TAG_REF = re.compile(r"^(?:.*:)?(?:refs/tags/.+|v\d[\w.\-]*)$")
 OWNER_DECISION = re.compile(r"owner[\W_]*decision", re.IGNORECASE)
 # Marks, in a command segment, the place where a command substitution was cut
@@ -228,8 +228,9 @@ def push_refs(args):
 
 
 def director_tag_create(args):
-    """True for `git tag -a vX.Y.Z [-m MSG | -F FILE] [COMMIT]`: an annotated
-    release tag, created, never moved or deleted."""
+    """True for `git tag -a vX.Y.Z [-m MSG] [COMMIT]`: an annotated release
+    tag, created, never moved or deleted. The message is inline: a message
+    file (-F) would let a pushed tag carry any local file's contents."""
     annotated = False
     pos = []
     i = 0
@@ -237,11 +238,11 @@ def director_tag_create(args):
         a = args[i]
         if a in ("-a", "--annotate", "-s", "--sign"):
             annotated = True
-        elif a in ("-m", "--message", "-F", "--file"):
+        elif a in ("-m", "--message"):
             if i + 1 >= len(args):
                 return False
             i += 1
-        elif a.startswith(("--message=", "--file=")) or (a[:2] in ("-m", "-F") and len(a) > 2):
+        elif a.startswith("--message=") or (a[:2] == "-m" and len(a) > 2):
             pass
         elif a.startswith("-"):
             return False
@@ -254,20 +255,21 @@ def director_tag_create(args):
 
 
 def director_tag_push(args):
-    """True for `git push origin vX.Y.Z` or `git push origin refs/tags/vX.Y.Z`:
-    one named release tag, no options, no force, no refspec."""
+    """True for `git push origin refs/tags/vX.Y.Z`: one release tag, no
+    options, no force, no refspec. The full ref is required: a short name
+    can resolve to a branch of the same name."""
     if not args or any(a.startswith("-") for a in args):
         return False
     if len(args) != 2 or args[0] != "origin":
         return False
     ref = args[1]
-    if ref.startswith("refs/tags/"):
-        ref = ref[len("refs/tags/"):]
-    return bool(RELEASE_TAG.match(ref)) and not is_dynamic(args[1])
+    if not ref.startswith("refs/tags/"):
+        return False
+    return bool(RELEASE_TAG.match(ref[len("refs/tags/"):])) and not is_dynamic(ref)
 
 
 def director_approves_deployment(args):
-    """True for a POST to repos/OWNER/REPO/actions/runs/N/pending_deployments
+    """True for a POST to repos/tonhe/viaduct/actions/runs/N/pending_deployments
     with state=approved: approving a waiting run, never rejecting it, and
     with fields given on the command line, where the guard can read them."""
     endpoints = [a for a in args[1:] if not a.startswith("-") and "pending_deployments" in a]
