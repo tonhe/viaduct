@@ -733,7 +733,14 @@ func runTrace(cmd *cobra.Command, args []string) error {
 		// Wire the protocol-switch callback into the config before creating the tracer.
 		// The tracer consumes cfg at construction time (copies the struct).
 		sessionIdx := i
+		table := model.SessionTable(i)
 		specs[i].Cfg.OnProtocolSwitch = func(newProto string) {
+			// Every hop's counts restart, as with r: the unanswered UDP
+			// probes before the switch are not loss of the ICMP trace. The
+			// table is reset here, in the tracer's goroutine, before the
+			// first ICMP-mode probe is sent; the session's own counts
+			// restart when the message is handled (viaduct#400).
+			table.ResetAll()
 			p.Send(tui.ProtocolSwitchMsg{TargetIdx: sessionIdx, NewProtocol: newProto})
 		}
 
@@ -969,6 +976,15 @@ func collectEchoTargets(table *hop.Table) []probe.EchoTarget {
 // mode (runMultiReport) both collect through it, so a fix here reaches both.
 func collectReport(targetIP net.IP, cfg probe.Config, opts reportOpts) (*hop.Table, *resolve.Resolver, *asn.Enricher, int, error) {
 	table := hop.NewTable(cfg.MaxHops)
+	// debug is set below, before the trace starts; the switch callback runs
+	// during the trace.
+	var debug *tui.RoundDebug
+	// After the auto fallback the counts restart, as in the TUI
+	// (viaduct#400).
+	cfg.OnProtocolSwitch = func(newProto string) {
+		table.ResetAll()
+		debug.ProtocolSwitched(newProto)
+	}
 	tracer := newTracer(targetIP, cfg)
 	tracer.SetOnRoundSent(table)
 
@@ -1017,7 +1033,7 @@ func collectReport(targetIP net.IP, cfg probe.Config, opts reportOpts) (*hop.Tab
 	// Echo attribution via shared helper.
 	wireEchoTier(tracer, table)
 
-	debug := newReportDebug(targetIP, cfg, opts)
+	debug = newReportDebug(targetIP, cfg, opts)
 	tracer.SetOnRoundEnd(func() {
 		debug.RoundClosed(table, tui.CloseRound(table, tracer.DestinationTTL()))
 		// Recompute the echo-target set from the live table each round; the

@@ -160,6 +160,31 @@ func (d *RoundDebug) SetPaused(paused bool) {
 	d.printf("resumed after %v", now.Sub(d.pausedAt).Round(time.Millisecond))
 }
 
+// ProtocolSwitched records the auto fallback to protocol, and the reset of
+// every hop's counts that comes with it (hop.Table.ResetAll, called from the
+// tracer's switch callback). The round
+// open at the switch is not closed, but it is a round of the trace and
+// counts toward --count, so it takes a round number: the next round line has
+// the number the tracer gives it. The round lines that follow are counted
+// from the reset, and name the new protocol's probe types.
+func (d *RoundDebug) ProtocolSwitched(protocol string) {
+	if d == nil {
+		return
+	}
+	d.rounds++
+	d.printf("round %d: no reply to any probe, switched to %s: this round is not counted, and every hop's counts restart",
+		d.rounds, strings.ToUpper(protocol))
+	d.last = d.now()
+	d.prev = make(map[int]roundCounts)
+	d.alert = ""
+	if d.drive && d.engine != nil {
+		d.engine.Reset()
+	}
+	if protocol == "icmp" {
+		d.primary = ""
+	}
+}
+
 // RoundClosed records a round that has just been closed on table (CloseRound,
 // whose result is sentTo). In the TUI the session's alert engine has already
 // seen the round.

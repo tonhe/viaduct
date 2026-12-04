@@ -166,12 +166,22 @@ func (m Model) onTick(_ TickMsg) (Model, tea.Cmd) {
 	return m, tickCmd()
 }
 
-// onProtocolSwitch handles ProtocolSwitchMsg: records a transient status message.
+// onProtocolSwitch handles ProtocolSwitchMsg: the auto fallback switched the
+// session's trace to another protocol. The tracer's callback has already
+// reset the hop table (cmd/via); the session's own counts
+// and its alert restart here, as with r, and the debug log records the
+// switch. The status bar says what happened for a while.
 func (m Model) onProtocolSwitch(msg ProtocolSwitchMsg) (Model, tea.Cmd) {
 	s := m.sessionAt(msg.TargetIdx)
 	if s == nil {
 		return m, nil
 	}
+	s.probeCount = 0
+	s.unsentRounds = 0
+	if s.alertEngine != nil {
+		s.alertEngine.Reset()
+	}
+	s.debug.ProtocolSwitched(msg.NewProtocol)
 	s.switchStatusMsg = fmt.Sprintf("No UDP responses, switching to %s...", strings.ToUpper(msg.NewProtocol))
 	s.switchStatusTime = time.Now()
 	return m, nil
