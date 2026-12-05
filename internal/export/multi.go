@@ -93,7 +93,7 @@ func WriteDOTMulti(out io.Writer, m MultiReport) error {
 
 	for _, r := range m.Targets {
 		// sanitizedTarget is used to build per-target gap node IDs.
-		sanitizedTarget := dotIDSanitizer.Replace(r.Target)
+		sanitizedTarget := dotID(r.Target)
 
 		type ttlNodes struct {
 			ids []string
@@ -104,8 +104,9 @@ func WriteDOTMulti(out io.Writer, m MultiReport) error {
 			if len(h.Nodes) == 0 {
 				// Gap nodes are per-target+TTL: unknown hops at the same TTL
 				// from different targets are unrelated and must not merge.
-				// Note: dotIDSanitizer maps '.' and ':' to '_', so distinct targets could
-				// theoretically collide; accepted because DNS names cannot contain '_' in practice.
+				// Note: dotID maps every byte other than [A-Za-z0-9_] to '_', so
+				// distinct targets could theoretically collide (my-host.example
+				// and my.host-example); accepted as rare in practice.
 				gapID := fmt.Sprintf("gap_%s_%d", sanitizedTarget, h.TTL)
 				if !seenNodes[gapID] {
 					seenNodes[gapID] = true
@@ -120,7 +121,7 @@ func WriteDOTMulti(out io.Writer, m MultiReport) error {
 			for _, n := range h.Nodes {
 				// Key responding hops by IP only (not TTL) so the same router
 				// reached at different depths by different targets is one node.
-				nodeID := "ip_" + dotIDSanitizer.Replace(n.IP)
+				nodeID := "ip_" + dotID(n.IP)
 				if !seenNodes[nodeID] {
 					seenNodes[nodeID] = true
 					// First-seen wins for the label. If another target later
