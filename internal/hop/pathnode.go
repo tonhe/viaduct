@@ -98,8 +98,10 @@ type PathNode struct {
 	closedEcho        ProbeStats
 	closedEchoIgnored int
 
-	flowIDs   map[int]struct{}
-	stability [stabilityWindowSize]bool
+	flowIDs map[int]struct{}
+	// stability holds the last stabilityWindowSize completed rounds plus
+	// the slot of the open round (stabIdx), which is never counted.
+	stability [stabilityWindowSize + 1]bool
 	stabIdx   int
 	stabCount int
 
@@ -348,14 +350,16 @@ func (pn *PathNode) AdvanceRound() {
 	pn.mu.Lock()
 	defer pn.mu.Unlock()
 
-	pn.stabIdx = (pn.stabIdx + 1) % stabilityWindowSize
+	pn.stabIdx = (pn.stabIdx + 1) % len(pn.stability)
 	if pn.stabCount < stabilityWindowSize {
 		pn.stabCount++
 	}
 	pn.stability[pn.stabIdx] = false
 }
 
-// StabilityPercent returns the percentage of recent rounds where this IP was seen.
+// StabilityPercent returns the percentage of the last stabilityWindowSize
+// completed rounds (or fewer, early on) in which this IP was seen. The open
+// round is not counted; with no completed round it returns 0.
 func (pn *PathNode) StabilityPercent() float64 {
 	pn.mu.Lock()
 	defer pn.mu.Unlock()
@@ -364,9 +368,10 @@ func (pn *PathNode) StabilityPercent() float64 {
 		return 0
 	}
 
+	n := len(pn.stability)
 	seen := 0
-	for i := 0; i < pn.stabCount; i++ {
-		if pn.stability[i] {
+	for k := 1; k <= pn.stabCount; k++ {
+		if pn.stability[(pn.stabIdx-k+n)%n] {
 			seen++
 		}
 	}
@@ -691,7 +696,7 @@ func (pn *PathNode) Reset() {
 	pn.closedEcho = ProbeStats{}
 	pn.closedEchoIgnored = 0
 	pn.flowIDs = make(map[int]struct{})
-	pn.stability = [stabilityWindowSize]bool{}
+	pn.stability = [stabilityWindowSize + 1]bool{}
 	pn.stabIdx = 0
 	pn.stabCount = 0
 }
