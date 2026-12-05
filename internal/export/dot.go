@@ -9,8 +9,18 @@ import (
 	"github.com/tonhe/viaduct/internal/hop"
 )
 
-// dotIDSanitizer replaces invalid characters in DOT node IDs
-var dotIDSanitizer = strings.NewReplacer(".", "_", ":", "_")
+// dotID makes s safe to use as part of an unquoted DOT ID. An unquoted DOT ID
+// may contain only ASCII letters, digits and '_', so every other byte
+// ('.', ':', '-', '[', ']', '%', any non-ASCII byte) is replaced with '_'.
+func dotID(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '_' {
+			b[i] = '_'
+		}
+	}
+	return string(b)
+}
 
 // formatHeadline renders a hop's headline loss the way the views do
 // (hop.FormatLoss): "~N%†" when rate-limited, "N%?" when provisional, a plain
@@ -134,7 +144,7 @@ func WriteDOT(out io.Writer, r Report) error {
 
 		var ids []string
 		for _, n := range h.Nodes {
-			nodeID := fmt.Sprintf("ttl%d_%s", h.TTL, dotIDSanitizer.Replace(n.IP))
+			nodeID := fmt.Sprintf("ttl%d_%s", h.TTL, dotID(n.IP))
 			ni := nodeInfo{id: nodeID, label: dotNodeLabel(h, n)}
 			if n.ASN > 0 {
 				asnGroups[n.ASN] = append(asnGroups[n.ASN], ni)
