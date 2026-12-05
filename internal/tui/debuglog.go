@@ -160,6 +160,18 @@ func (d *RoundDebug) SetPaused(paused bool) {
 	d.printf("resumed after %v", now.Sub(d.pausedAt).Round(time.Millisecond))
 }
 
+// Reset tells the recorder that every hop's counts were reset (the `r` key,
+// hop.Table.ResetAll). The counts the next round line is measured from are
+// taken again, as zero: inferring a reset from a count that went down misses
+// one after which the counts climb back to their earlier values
+// (viaduct#404). The round number is kept.
+func (d *RoundDebug) Reset() {
+	if d == nil {
+		return
+	}
+	d.prev = make(map[int]roundCounts)
+}
+
 // ProtocolSwitched records the auto fallback to protocol, and the reset of
 // every hop's counts that comes with it (hop.Table.ResetAll, called from the
 // tracer's switch callback). The round
