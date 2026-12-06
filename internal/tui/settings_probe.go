@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -38,7 +39,7 @@ func (s SettingsModel) updateProbe(msg tea.KeyMsg) (SettingsModel, tea.Cmd) {
 					s.config.MaxHops = v
 				}
 			case 3: // Interval
-				if s.inputBuffer != "" {
+				if _, err := time.ParseDuration(s.inputBuffer); err == nil {
 					s.config.Interval = s.inputBuffer
 				}
 			case 4: // Paths
