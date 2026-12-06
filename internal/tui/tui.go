@@ -714,6 +714,15 @@ type columnLayout struct {
 	showJavg      bool
 	showSpark     bool
 	showTrend     bool
+	narrowLoss    bool // Loss% cell cut to minWidthLossCell, the last thing given up to fit
+}
+
+// lossWidth is the width of the layout's Loss% cell.
+func (l columnLayout) lossWidth() int {
+	if l.narrowLoss {
+		return minWidthLossCell
+	}
+	return widthLossCell
 }
 
 // asnColumnWidth scans visible hops and returns the width needed for the
@@ -986,8 +995,8 @@ const trendWidth = 11
 // computeWidth returns the exact display width this layout will render,
 // matching the logic in renderColumnHeader (parts joined with " ").
 func (l *columnLayout) computeWidth() int {
-	w := 3 + l.ipWidth + 8 + 7 // # + IP + Loss% + Avg (always present)
-	parts := 4                 // 4 fixed parts
+	w := 3 + l.ipWidth + l.lossWidth() + 7 // # + IP + Loss% + Avg (always present)
+	parts := 4                             // 4 fixed parts
 	if l.showTree {
 		w += 4
 		parts++
@@ -1145,6 +1154,12 @@ func (l *columnLayout) clampToWidth(maxWidth int) {
 			l.ipWidth -= shrink
 			continue
 		}
+		// An ECMP tree at the 40-column minimum needs one cell more: take
+		// it from the Loss% cell, which still holds its widest figure.
+		if !l.narrowLoss {
+			l.narrowLoss = true
+			continue
+		}
 		break // nothing left to give
 	}
 }
@@ -1166,7 +1181,7 @@ func (m Model) renderColumnHeader(layout columnLayout) string {
 	if layout.showASN {
 		parts = append(parts, fmt.Sprintf("%-*s", layout.asnWidth, "ASN"))
 	}
-	parts = append(parts, fmt.Sprintf("%-8s", "Loss%"))
+	parts = append(parts, fmt.Sprintf("%-*s", layout.lossWidth(), "Loss%"))
 	if layout.showRnd {
 		parts = append(parts, fmt.Sprintf("%-5s", "Rnd"))
 	}
@@ -1274,14 +1289,14 @@ func (m Model) renderHop(h *hop.Hop, deltas []time.Duration, maxDeltaTTL int) st
 
 	pn := h.PrimaryNode()
 
-	parts = append(parts, lossCell(h))
+	parts = append(parts, lossCellWidth(h, layout.lossWidth()))
 
 	// RTT stats are hop-level, taken from the TTL-limited probes. Echo
 	// replies are kept in the node's EchoStats and do not feed them.
 	if layout.showRnd {
 		parts = append(parts, fmt.Sprintf("%-5s", formatRounds(h.Rounds(), 5)))
 	}
-	parts = append(parts, fmt.Sprintf("%-7s", formatDuration(h.AvgRTT())))
+	parts = append(parts, fmt.Sprintf("%-7s", formatDurationCells(h.AvgRTT(), 7)))
 	if layout.showBest {
 		parts = append(parts, fmt.Sprintf("%-7s", formatDuration(h.GetMinRTT())))
 	}
@@ -1419,9 +1434,9 @@ func (m Model) renderDivergentHop(h *hop.Hop, deltas []time.Duration, maxDeltaTT
 
 		// Loss cell (first node only): the hop's figure.
 		if i == 0 {
-			parts = append(parts, lossCell(h))
+			parts = append(parts, lossCellWidth(h, layout.lossWidth()))
 		} else {
-			parts = append(parts, dimStyle().Render(fmt.Sprintf("%-8s", "-")))
+			parts = append(parts, dimStyle().Render(fmt.Sprintf("%-*s", layout.lossWidth(), "-")))
 		}
 
 		// Sent count and RTT stats — hop/node-level only; echo tier is folded
@@ -1433,7 +1448,7 @@ func (m Model) renderDivergentHop(h *hop.Hop, deltas []time.Duration, maxDeltaTT
 				parts = append(parts, fmt.Sprintf("%-5s", "-"))
 			}
 		}
-		parts = append(parts, fmt.Sprintf("%-7s", formatDuration(node.AvgRTT())))
+		parts = append(parts, fmt.Sprintf("%-7s", formatDurationCells(node.AvgRTT(), 7)))
 		if layout.showBest {
 			parts = append(parts, fmt.Sprintf("%-7s", formatDuration(node.GetMinRTT())))
 		}
@@ -1592,6 +1607,24 @@ func formatDuration(d time.Duration) string {
 		return fmt.Sprintf("%.0fµs", float64(d.Microseconds()))
 	}
 	return fmt.Sprintf("%.1f", float64(d.Microseconds())/1000.0)
+}
+
+// formatDurationCells is formatDuration in at most n cells. A figure too
+// wide for the cell drops its decimal ("10051.1" in 6 cells is "10051"),
+// then is shown in whole seconds ("100s"), so a cell never pushes the
+// columns after it, or the row, past its width.
+func formatDurationCells(d time.Duration, n int) string {
+	s := formatDuration(d)
+	if lipgloss.Width(s) <= n {
+		return s
+	}
+	if s = fmt.Sprintf("%.0f", float64(d.Microseconds())/1000.0); len(s) <= n {
+		return s
+	}
+	if s = fmt.Sprintf("%.0fs", d.Seconds()); len(s) <= n {
+		return s
+	}
+	return truncateCells(s, n)
 }
 
 // computeIPColWidth returns the max IP-string length across all hops,

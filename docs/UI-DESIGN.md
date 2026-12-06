@@ -176,7 +176,7 @@ Columns are joined by one space.
 
 A terminal narrower than 40 columns is laid out as 40.
 
-If the result is still too wide (a 39-character IPv6 address is the usual cause), the layout gives things up in this order until it fits: Hostname down to 10, ASN down to 7, then whole columns in the order Trend, Javg, Jttr, GMean, Delta, StDev, Wrst, Best, Last, Rnd, ASN, Hostname, Spark. After that the tree column goes if no hop is divergent, and last the IP column narrows toward 15 with addresses cut in the middle.
+If the result is still too wide (a 39-character IPv6 address is the usual cause), the layout gives things up in this order until it fits: Hostname down to 10, ASN down to 7, then whole columns in the order Trend, Javg, Jttr, GMean, Delta, StDev, Wrst, Best, Last, Rnd, ASN, Hostname, Spark. After that the tree column goes if no hop is divergent, then the IP column narrows toward 15 with addresses cut in the middle, and last the `Loss%` cell narrows to 7, the width of its widest figure (`100.0%?`). That is what lets a path with an ECMP hop fit at 40 columns. An `Avg` figure wider than its cell drops its decimal, then is shown in whole seconds (`100s`).
 
 ### Probe Detail view
 
