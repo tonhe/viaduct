@@ -175,12 +175,18 @@ func (m Model) renderColumns() string {
 	// A one-column gap separates adjacent panes so their borders never abut
 	// (touching borders render as a doubled/ambiguous seam that misaligns the
 	// following pane in some terminals). Total gap width is n-1.
+	// A terminal narrower than 40 columns (including width 0, before the
+	// first window-size message) is laid out as 40, as in the table view.
+	w := m.width
+	if w < 40 {
+		w = 40
+	}
 	n := len(idxs)
-	paneWidth := (m.width - (n - 1)) / n
+	paneWidth := (w - (n - 1)) / n
 	if paneWidth < minPaneWidth {
 		// Terminal too narrow for even one min-width pane at this count: show
 		// just the focused pane full width.
-		paneWidth = m.width
+		paneWidth = w
 		n = 1
 		idxs = []int{m.focusedIdx}
 	}
@@ -239,16 +245,16 @@ func (m Model) renderColumns() string {
 			}
 			sb.WriteString(panes[p][line])
 		}
-		b.WriteString(lineBg(sb.String(), m.width))
+		b.WriteString(lineBg(sb.String(), w))
 		b.WriteString("\n")
 	}
 	if cutNote != "" {
-		b.WriteString(lineBg(dimStyle().Render(m.fitLine(cutNote)), m.width))
+		b.WriteString(lineBg(dimStyle().Render(cutToWidth(cutNote, w)), w))
 		b.WriteString("\n")
 	}
 	if hidden > 0 {
-		more := dimStyle().Render(m.fitLine(fmt.Sprintf("  +%d more — space to mark which show", hidden)))
-		b.WriteString(lineBg(more, m.width))
+		more := dimStyle().Render(cutToWidth(fmt.Sprintf("  +%d more — space to mark which show", hidden), w))
+		b.WriteString(lineBg(more, w))
 		b.WriteString("\n")
 	}
 	return b.String()
