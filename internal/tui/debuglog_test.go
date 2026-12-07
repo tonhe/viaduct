@@ -124,6 +124,53 @@ func TestDebugLog_RoundLine_AfterReset(t *testing.T) {
 	}
 }
 
+// A reset after an early round: the counters climb back to the values they
+// had at the last round line, so no difference goes negative. The next line
+// still reports that round's probes and replies (viaduct#404).
+func TestDebugLog_RoundLine_AfterEarlyReset(t *testing.T) {
+	s, sink := debugSim()
+	s.round(3, true)
+	s.m = pressKeys(t, s.m, "r")
+	s.round(3, true)
+	want := []string{
+		"[192.0.2.1] round 1: took 1s; sent icmp-ttl=3 udp-ttl=6 icmp-echo=3; replies icmp-ttl=3 udp-ttl=6 icmp-echo=3; no reply from 0 of 3 hops probed",
+		"[192.0.2.1] round 2: took 1s; sent icmp-ttl=3 udp-ttl=6 icmp-echo=3; replies icmp-ttl=3 udp-ttl=6 icmp-echo=3; no reply from 0 of 3 hops probed",
+	}
+	if len(sink.lines) != len(want) {
+		t.Fatalf("got %d lines, want %d:\n%s", len(sink.lines), len(want), strings.Join(sink.lines, "\n"))
+	}
+	for i := range want {
+		if sink.lines[i] != want[i] {
+			t.Errorf("line %d:\n got %s\nwant %s", i+1, sink.lines[i], want[i])
+		}
+	}
+}
+
+// The same while paused: the round under way at the pause, after a reset that
+// brings the counters back to their earlier values, sent probes and is
+// recorded (viaduct#404).
+func TestDebugLog_PausedRoundAfterEarlyReset(t *testing.T) {
+	s, sink := debugSim()
+	s.round(3, true)
+	s.m = pressKeys(t, s.m, "p")
+	s.m = pressKeys(t, s.m, "r")
+	s.round(3, true) // its probes had left before the pause
+	s.pausedRound()
+	want := "; sent icmp-ttl=3 udp-ttl=6 icmp-echo=3; replies icmp-ttl=3 udp-ttl=6 icmp-echo=3; no reply from 0 of 3 hops probed"
+	if got := sink.containing(" round 2: "); len(got) != 1 || !strings.HasSuffix(got[0], want) {
+		t.Errorf("round 2 lines %q, want one ending %q:\n%s", got, want, strings.Join(sink.lines, "\n"))
+	}
+	if got := sink.containing(" round 3: "); len(got) != 0 {
+		t.Errorf("an empty round of the paused trace was recorded: %q", got)
+	}
+}
+
+// A nil recorder (no --debug-log) takes a reset.
+func TestDebugLog_ResetOnNil(t *testing.T) {
+	var d *RoundDebug
+	d.Reset()
+}
+
 // The snapshot's loss is the headline figure, in the form the views show.
 func TestDebugLog_SnapshotEveryTenRounds(t *testing.T) {
 	for _, tc := range []struct {
