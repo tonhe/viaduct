@@ -243,3 +243,38 @@ func TestColumnView_ShallowTargetDoesNotRepeatDest(t *testing.T) {
 		t.Logf("rendered column view:\n%s", out)
 	}
 }
+
+// TestColumnView_TinyWidthLaidOutAs40 is the regression test for #406: at
+// width 0 (before the first window-size message) or 1, the narrow fallback
+// built a pane with a negative inner width and strings.Repeat panicked. A
+// terminal narrower than 40 columns is laid out as 40 (docs/UI-DESIGN.md).
+func TestColumnView_TinyWidthLaidOutAs40(t *testing.T) {
+	setTestTheme(t)
+	for _, width := range []int{0, 1, 39} {
+		t.Run(fmt.Sprintf("width%d", width), func(t *testing.T) {
+			m := multiTestModel(t, withSize(width, 40))
+			m.columnView = true
+			m.sessions[0].table.GetOrCreate(1).AddSample(net.ParseIP("192.0.2.1"), time.Millisecond, 0, hop.KindPrimary)
+			m.sessions[0].table.MarkRoundSent(1, 1)
+
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						t.Fatalf("View panicked: %v", r)
+					}
+				}()
+				_ = m.View()
+			}()
+
+			out := stripANSI(m.renderColumns())
+			if out == "" {
+				t.Fatal("renderColumns returned nothing")
+			}
+			for i, line := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
+				if got := lipgloss.Width(line); got != 40 {
+					t.Errorf("line %d is %d wide, want 40: %q", i, got, line)
+				}
+			}
+		})
+	}
+}
