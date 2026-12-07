@@ -322,7 +322,7 @@ func (m Model) paneTopBorder(s *TargetSession, bd paneBorder, bstyle lipgloss.St
 	if maxLabel < 1 {
 		maxLabel = 1
 	}
-	label = truncateSummary(label, maxLabel)
+	label = truncateCellsEllipsis(label, maxLabel)
 	fill := paneWidth - 4 - lipgloss.Width(label)
 	if fill < 1 {
 		fill = 1
@@ -371,10 +371,10 @@ func (m Model) paneRowContent(lay paneLayout, inner, ttl int, h *hop.Hop) string
 		ipCell = ipStyle().Render(padCell(truncateAddr(h.GetIP().String(), lay.ipw), lay.ipw))
 		if lay.hostw > 0 {
 			name := h.GetHostname()
-			hostCell = hostStyle().Render(padCell(truncateSummary(name, lay.hostw), lay.hostw))
+			hostCell = hostStyle().Render(padCell(truncateCellsEllipsis(name, lay.hostw), lay.hostw))
 		}
 		if lay.showAvg {
-			avgCell = fmt.Sprintf("%*s", paneAvgW, formatDuration(h.AvgRTT()))
+			avgCell = fmt.Sprintf("%*s", paneAvgW, formatDurationCells(h.AvgRTT(), paneAvgW))
 		}
 		if lay.showLoss {
 			// The hop's figure, written as the detail table writes it
@@ -421,6 +421,21 @@ func truncateCells(s string, n int) string {
 		w += rw
 	}
 	return s
+}
+
+// truncateCellsEllipsis cuts s to at most n display cells, ending a cut
+// string with '…' so the reader can see it was cut. Like truncateCells it
+// never cuts inside a character, so with a wide character at the cut the
+// result can be a cell short of n; pad with padCell. When n <= 1 there is no
+// room for the ellipsis and s is cut plainly.
+func truncateCellsEllipsis(s string, n int) string {
+	if lipgloss.Width(s) <= n {
+		return s
+	}
+	if n <= 1 {
+		return truncateCells(s, n)
+	}
+	return truncateCells(s, n-1) + "…"
 }
 
 // formatRounds renders a round count in at most width cells. A count with
