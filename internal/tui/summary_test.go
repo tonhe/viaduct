@@ -130,6 +130,13 @@ func TestSummary_TruncateSummary(t *testing.T) {
 		// n<=1 edge: only one rune returned, no ellipsis
 		{"héllo", 0, ""},
 		{"éxample", 1, "é"},
+		// Wide (CJK) characters are two cells each and never split
+		// (viaduct#423).
+		{"目標目標", 8, "目標目標"},
+		{"目標目標", 7, "目標目…"},
+		{"目標目標", 6, "目標…"},
+		{"目標.example", 4, "目…"},
+		{"目標", 1, ""},
 	}
 	for _, c := range cases {
 		got := truncateSummary(c.in, c.n)

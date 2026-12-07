@@ -59,7 +59,7 @@ func (m Model) renderSummaryRow(i int, s *TargetSession) string {
 	}
 
 	if s.startErr != nil {
-		row := fmt.Sprintf("%s%-24s  error: %s", prefix, truncateSummary(name, 24), s.startErr.Error())
+		row := fmt.Sprintf("%s%s  error: %s", prefix, summaryField(name, 24), s.startErr.Error())
 		return m.styleSummaryRow(i, m.fitLine(row)) + "\n"
 	}
 
@@ -73,9 +73,9 @@ func (m Model) renderSummaryRow(i int, s *TargetSession) string {
 		lossCol = hop.FormatLoss(loss, lossKind)
 		avgCol = fmt.Sprintf("%.1fms", float64(avg)/float64(time.Millisecond))
 	}
-	row := fmt.Sprintf("%s%-24s %5d %7s %10s  %-16s %s",
-		prefix, truncateSummary(name, 24), hops, lossCol, avgCol,
-		truncateSummary(worstHop(s), 16),
+	row := fmt.Sprintf("%s%s %5d %7s %10s  %s %s",
+		prefix, summaryField(name, 24), hops, lossCol, avgCol,
+		summaryField(worstHop(s), 16),
 		alertMsg)
 	return m.styleSummaryRow(i, m.fitLine(row)) + "\n"
 }
@@ -160,23 +160,20 @@ func summaryHops(s *TargetSession) int {
 	return n
 }
 
-// truncateSummary returns s truncated to at most n display cells (one cell per
-// rune for the BMP characters used in target names and IPs). When s is longer
-// than n cells, it returns the first (n-1) runes followed by '…' so the total
-// is n cells. When n <= 1 it returns at most n runes (no ellipsis). The result
-// is always valid UTF-8.
+// truncateSummary returns s cut to at most n display cells, ending in '…'
+// when anything was cut. Wide characters (CJK) count as two cells and are
+// never split, so with one at the cut the result can be a cell short of n.
+// When n <= 1 there is no room for the ellipsis and s is cut plainly. The
+// result is always valid UTF-8.
 func truncateSummary(s string, n int) string {
-	runes := []rune(s)
-	if len(runes) <= n {
-		return s
-	}
-	if n <= 1 {
-		if n <= 0 {
-			return ""
-		}
-		return string(runes[:n])
-	}
-	return string(runes[:n-1]) + "…"
+	return truncateCellsEllipsis(s, n)
+}
+
+// summaryField is s cut and padded to exactly n display cells, for a column
+// of the summary panel. fmt's %-Ns pads by runes, which misaligns a name made
+// of wide characters.
+func summaryField(s string, n int) string {
+	return padCell(truncateSummary(s, n), n)
 }
 
 // destStats returns the loss figure (see hop.Hop.Loss) and avg RTT of the last
