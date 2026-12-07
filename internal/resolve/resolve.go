@@ -74,6 +74,15 @@ func (r *Resolver) Submit(ip net.IP) bool {
 		return false
 	}
 
+	// Double-check cache: the worker's cache.Store and pending.Delete are two
+	// separate sync.Map operations, so a Submit can miss the cache above and
+	// then find pending already cleared by a worker that has just finished
+	// this address. Without this recheck it would queue a second lookup.
+	if _, ok := r.cache.Load(key); ok {
+		r.pending.Delete(key)
+		return false
+	}
+
 	select {
 	case r.reqCh <- ip:
 		return true
