@@ -594,6 +594,24 @@ func TestSettings_ProbeState(t *testing.T) {
 		cmdIsNil(t, cmd)
 	})
 
+	t.Run("Interval edit mode: enter with a value that is not a duration does not commit", func(t *testing.T) {
+		for _, in := range []string{"abc", "1", "5 s", "1s2"} {
+			s := newTestSettings()
+			s.state = settingsProbe
+			s.focusedInput = 3
+			s.inputBuffer = in
+			origInterval := s.config.Interval
+			s2, cmd := s.Update(keyPress("enter"))
+			if s2.config.Interval != origInterval {
+				t.Errorf("input %q: Interval changed to %q, want %q", in, s2.config.Interval, origInterval)
+			}
+			if s2.focusedInput != -1 {
+				t.Errorf("input %q: focusedInput = %d, want -1", in, s2.focusedInput)
+			}
+			cmdIsNil(t, cmd)
+		}
+	})
+
 	t.Run("Paths: enter enters edit mode with current value as buffer", func(t *testing.T) {
 		s := newTestSettings()
 		s.state = settingsProbe
@@ -1048,6 +1066,24 @@ func TestSettings_AlertState(t *testing.T) {
 			t.Errorf("AlertLatency changed to %q despite empty input", s2.config.AlertLatency)
 		}
 		cmdIsNil(t, cmd)
+	})
+
+	t.Run("AlertLatency edit mode: enter with a value that is not a duration does not commit", func(t *testing.T) {
+		for _, in := range []string{"abc", "100", "50 ms", "ms"} {
+			s := newTestSettings()
+			s.state = settingsAlert
+			s.focusedInput = 2
+			s.inputBuffer = in
+			origLatency := s.config.AlertLatency
+			s2, cmd := s.Update(keyPress("enter"))
+			if s2.config.AlertLatency != origLatency {
+				t.Errorf("input %q: AlertLatency changed to %q, want %q", in, s2.config.AlertLatency, origLatency)
+			}
+			if s2.focusedInput != -1 {
+				t.Errorf("input %q: focusedInput = %d, want -1", in, s2.focusedInput)
+			}
+			cmdIsNil(t, cmd)
+		}
 	})
 
 	t.Run("AlertRounds: enter enters edit mode with current value as buffer", func(t *testing.T) {

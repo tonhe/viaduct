@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -27,7 +28,7 @@ func (s SettingsModel) updateAlert(msg tea.KeyMsg) (SettingsModel, tea.Cmd) {
 					s.config.AlertLoss = v
 				}
 			case 2: // AlertLatency — duration string
-				if s.inputBuffer != "" {
+				if _, err := time.ParseDuration(s.inputBuffer); err == nil {
 					s.config.AlertLatency = s.inputBuffer
 				}
 			case 3: // AlertRounds — int, 1–20
