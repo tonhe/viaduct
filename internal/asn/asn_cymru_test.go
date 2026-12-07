@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/tonhe/viaduct/internal/dnstest"
 )
@@ -114,6 +115,23 @@ func TestLookupCymru(t *testing.T) {
 			want:      Info{Number: 64500},
 			wantAsked: []string{docV4Origin, docASName},
 		},
+		{
+			// Regression for #410: escape sequences in the answer do not
+			// reach the org that is printed.
+			name:      "AS name with control characters: they are removed",
+			ip:        docV4,
+			txt:       map[string][]string{docV4Origin: {originV4Record}, docASName: {"64500 | ZZ | iana | 2000-01-01 | ACME\x1b]0;owned\a\x1b[2J"}},
+			want:      Info{Number: 64500, Org: "ACME]0;owned[2J"},
+			wantAsked: []string{docV4Origin, docASName},
+		},
+		{
+			// Regression for #410: a negative AS number was accepted.
+			name:      "negative origin number: no AS, no name asked",
+			ip:        docV4,
+			txt:       map[string][]string{docV4Origin: {"-5 | 192.0.2.0/24 | ZZ | iana | 2000-01-01"}},
+			want:      Info{},
+			wantAsked: []string{docV4Origin},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -149,6 +167,8 @@ func TestParseOriginResponse_Fields(t *testing.T) {
 		{"short: the number alone", "64500", 64500},
 		{"a number in a later field is not the ASN", "64500 | 64501 | 64502", 64500},
 		{"IPv6 prefix", "64500|2001:db8::/32|ZZ|iana|2000-01-01", 64500},
+		{"largest 32-bit ASN", "4294967295 | 192.0.2.0/24", 4294967295},
+		{"smallest ASN", "1 | 192.0.2.0/24", 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -179,6 +199,12 @@ func TestParseOriginResponse_Malformed(t *testing.T) {
 		{"AS prefix on the number", "AS64500 | 192.0.2.0/24", `invalid ASN "AS64500"`},
 		{"the number is in the second field", "| 64500 | ZZ", "empty ASN field"},
 		{"first of several is not a number", "x 64500 | 192.0.2.0/24", `invalid ASN "x"`},
+		// Regression for #410: a negative or out-of-range number was accepted.
+		{"negative number", "-5 | 192.0.2.0/24", `invalid ASN "-5"`},
+		{"explicit plus sign", "+64500 | 192.0.2.0/24", `invalid ASN "+64500"`},
+		{"above 32 bits", "4294967296 | 192.0.2.0/24", `invalid ASN "4294967296"`},
+		{"far above 32 bits", "99999999999999999999 | 192.0.2.0/24", `invalid ASN "99999999999999999999"`},
+		{"reserved AS 0", "0 | 192.0.2.0/24", `invalid ASN "0"`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -219,6 +245,42 @@ func TestParseASNameResponse_Fields(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := parseASNameResponse(tc.txt); got != tc.want {
 				t.Errorf("parseASNameResponse(%q) = %q, want %q", tc.txt, got, tc.want)
+			}
+		})
+	}
+}
+
+// Regression for #410: the organisation comes from a DNS answer and is printed
+// on the terminal, so control characters (ESC, BEL, C1 and the rest) are
+// removed when it is parsed. Printable text, non-ASCII letters included, is
+// kept.
+func TestParseASNameResponse_RemovesControlCharacters(t *testing.T) {
+	cases := []struct {
+		name string
+		txt  string
+		want string
+	}{
+		{"OSC title and clear screen", "64500 | ZZ | iana | 2000-01-01 | ACME\x1b]0;owned\a\x1b[2J", "ACME]0;owned[2J"},
+		{"BEL alone", "64500 | ZZ | EXAMPLE\aNET", "EXAMPLENET"},
+		{"C1 CSI", "64500 | ZZ | EXAMPLE\u009b2JNET", "EXAMPLE2JNET"},
+		{"DEL", "64500 | ZZ | EXAMPLE\x7fNET", "EXAMPLENET"},
+		{"newline and carriage return", "64500 | ZZ | EXAMPLE\r\nNET", "EXAMPLENET"},
+		{"NUL", "64500 | ZZ | EXAMPLE\x00NET", "EXAMPLENET"},
+		{"only control characters", "64500 | ZZ | \x1b\a\x00", ""},
+		{"blanks exposed after removal are trimmed", "64500 | ZZ | \x1b EXAMPLE-NET \a", "EXAMPLE-NET"},
+		{"invalid UTF-8 is replaced", "64500 | ZZ | EXAMPLE\xffNET", "EXAMPLE�NET"},
+		{"non-ASCII letters are kept", "64500 | ZZ | Exämple Nétwork", "Exämple Nétwork"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := parseASNameResponse(tc.txt)
+			if got != tc.want {
+				t.Errorf("parseASNameResponse(%q) = %q, want %q", tc.txt, got, tc.want)
+			}
+			for _, r := range got {
+				if unicode.IsControl(r) {
+					t.Errorf("parseASNameResponse(%q) = %q, still holds control character %U", tc.txt, got, r)
+				}
 			}
 		})
 	}
