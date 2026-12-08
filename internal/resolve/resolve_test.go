@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -693,4 +694,84 @@ func TestRace_ConcurrentSubmitAndLookup(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+// ---------------------------------------------------------------------------
+// Submit racing a worker that is finishing the same address (#412)
+// ---------------------------------------------------------------------------
+
+// TestSubmit_RacingAFinishingLookup_OneLookupPerAddress submits each address
+// from several goroutines until it is cached, while workers finish lookups as
+// fast as they can. The worker writes the cache and then clears pending in two
+// separate operations; a Submit that missed the cache and then found pending
+// already cleared used to queue a second lookup for the same address.
+func TestSubmit_RacingAFinishingLookup_OneLookupPerAddress(t *testing.T) {
+	const (
+		addresses  = 4096
+		batch      = 64 // addresses in flight at once, under the queue's 256
+		submitters = 3  // goroutines submitting each address
+	)
+
+	var mu sync.Mutex
+	counts := make(map[string]int, addresses)
+
+	r := newTestResolver(8, func(_ context.Context, ip net.IP) (string, error) {
+		mu.Lock()
+		counts[ip.String()]++
+		mu.Unlock()
+		return "", nil // no name: nothing is sent on results
+	})
+
+	results := make(chan Result, 1)
+	cancel := startResolver(t, r, results)
+	defer cancel()
+
+	deadline := time.Now().Add(4 * time.Second)
+	for start := 0; start < addresses; start += batch {
+		var wg sync.WaitGroup
+		for i := start; i < start+batch; i++ {
+			ip := net.ParseIP(fmt.Sprintf("2001:db8::%x", i+1))
+			wg.Add(submitters)
+			for s := 0; s < submitters; s++ {
+				go func() {
+					defer wg.Done()
+					for {
+						if _, ok := r.Lookup(ip); ok {
+							return
+						}
+						if time.Now().After(deadline) {
+							return
+						}
+						r.Submit(ip)
+						runtime.Gosched()
+					}
+				}()
+			}
+		}
+		wg.Wait()
+		if time.Now().After(deadline) {
+			t.Fatalf("addresses from 2001:db8::%x not resolved before the deadline", start+1)
+		}
+	}
+
+	// Let any duplicate still queued reach the lookup before counting.
+	time.Sleep(50 * time.Millisecond)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(counts) != addresses {
+		t.Fatalf("looked up %d distinct addresses, want %d", len(counts), addresses)
+	}
+	dups := 0
+	for ip, n := range counts {
+		if n != 1 {
+			dups++
+			if dups <= 5 {
+				t.Errorf("%s looked up %d times, want 1", ip, n)
+			}
+		}
+	}
+	if dups > 5 {
+		t.Errorf("%d addresses looked up more than once in total", dups)
+	}
 }
