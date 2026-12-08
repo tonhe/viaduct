@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/tonhe/viaduct/internal/probe"
 )
@@ -217,11 +218,16 @@ func parseOriginResponse(txt string) (int, error) {
 
 	// Take first ASN if multiple space-separated
 	asnStr := strings.Fields(asnField)[0]
-	n, err := strconv.Atoi(asnStr)
+	// AS numbers are unsigned 32-bit (RFC 6793). AS 0 is reserved (RFC 7607)
+	// and is what Info uses for "no ASN", so it is refused as well.
+	n, err := strconv.ParseUint(asnStr, 10, 32)
 	if err != nil {
 		return 0, fmt.Errorf("invalid ASN %q: %w", asnStr, err)
 	}
-	return n, nil
+	if n == 0 {
+		return 0, fmt.Errorf("invalid ASN %q: AS 0 is reserved", asnStr)
+	}
+	return int(n), nil
 }
 
 // parseASNameResponse extracts the org name (last field) from a Team Cymru AS name TXT response.
@@ -231,5 +237,20 @@ func parseASNameResponse(txt string) string {
 		return ""
 	}
 	parts := strings.Split(txt, "|")
-	return strings.TrimSpace(parts[len(parts)-1])
+	return sanitizeText(parts[len(parts)-1])
+}
+
+// sanitizeText makes DNS-supplied text safe to print on a terminal. Invalid
+// UTF-8 is replaced with U+FFFD and control characters (C0, DEL and C1,
+// ESC and BEL among them) are dropped, so an answer cannot carry escape
+// sequences that set the terminal title, clear the screen and so on.
+func sanitizeText(s string) string {
+	s = strings.ToValidUTF8(s, "�")
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
+	return strings.TrimSpace(s)
 }
