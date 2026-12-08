@@ -71,6 +71,108 @@ func TestFormatDurationCells(t *testing.T) {
 	}
 }
 
+func TestFormatDeltaCells(t *testing.T) {
+	for _, tc := range []struct {
+		d    time.Duration
+		n    int
+		want string
+	}{
+		{0, 7, "-"},
+		{500 * time.Microsecond, 7, "+500µs"},
+		{-12300 * time.Microsecond, 7, "-12.3"},
+		{1005100 * time.Microsecond, 7, "+1005.1"},
+		{10051100 * time.Microsecond, 7, "+10051"},
+		{-100051100 * time.Microsecond, 7, "-100051"},
+		{1000051100 * time.Microsecond, 7, "+1000s"},
+	} {
+		got := formatDeltaCells(tc.d, tc.n)
+		if got != tc.want {
+			t.Errorf("formatDeltaCells(%v, %d) = %q, want %q", tc.d, tc.n, got, tc.want)
+		}
+		if w := lipgloss.Width(got); w > tc.n {
+			t.Errorf("formatDeltaCells(%v, %d) is %d cells wide", tc.d, tc.n, w)
+		}
+	}
+}
+
+func TestFormatStDevCells(t *testing.T) {
+	for _, tc := range []struct {
+		ms   float64
+		n    int
+		want string
+	}{
+		{0, 7, "-"},
+		{0.4, 7, "0.4"},
+		{12.34, 7, "12.3"},
+		{10051.1, 7, "10051.1"},
+		{100051.1, 7, "100051"},
+		{1000051.1, 7, "1000051"},
+		{10000051.1, 7, "10000s"},
+	} {
+		got := formatStDevCells(tc.ms, tc.n)
+		if got != tc.want {
+			t.Errorf("formatStDevCells(%v, %d) = %q, want %q", tc.ms, tc.n, got, tc.want)
+		}
+		if w := lipgloss.Width(got); w > tc.n {
+			t.Errorf("formatStDevCells(%v, %d) is %d cells wide", tc.ms, tc.n, w)
+		}
+	}
+}
+
+// TestHopTable_LongRTTColumnsFit: Best, Wrst, Last, StDev, Δ, GMean, Jttr
+// and Javg of 10 s or more stay inside their 7-cell columns, on plain and
+// divergent hops, so every line of the view fits the terminal (viaduct#424).
+func TestHopTable_LongRTTColumnsFit(t *testing.T) {
+	const w, h = 200, 30
+	for _, v := range []ViewMode{ViewDefault, ViewLatency, ViewVariability} {
+		t.Run(fmt.Sprintf("view %d", v), func(t *testing.T) {
+			m := newTestModel(withSize(w, h), withView(v), withHops(
+				hopSample(1, "192.0.2.1", 10*time.Millisecond),
+				// Best 10 ms, Wrst and Last 1000 s, StDev and jitter far over 10 s.
+				hopSample(2, "192.0.2.2", 10*time.Millisecond),
+				hopSample(2, "192.0.2.2", 1000051100*time.Microsecond),
+				// Best of 100 s.
+				hopSample(3, "198.51.100.1", 100051100*time.Microsecond),
+				hopSample(3, "198.51.100.1", 1000051100*time.Microsecond),
+				// A divergent hop whose nodes have the same long figures.
+				hopSample(4, "198.51.100.101", 100051100*time.Microsecond),
+				hopSample(4, "198.51.100.101", 1000051100*time.Microsecond),
+				hopSample(4, "198.51.100.102", 10*time.Millisecond),
+				hopSample(4, "198.51.100.102", 1000051100*time.Microsecond),
+				hopSample(5, "203.0.113.254", 10*time.Millisecond),
+			))
+			lay := m.getLayout()
+			switch v {
+			case ViewDefault:
+				if !lay.showBest || !lay.showWrst || !lay.showLast || !lay.showStDev {
+					t.Fatalf("layout at %d columns hides an RTT column: %+v", w, lay)
+				}
+			case ViewLatency:
+				if !lay.showBest || !lay.showWrst || !lay.showLast || !lay.showDelta || !lay.showGMean {
+					t.Fatalf("layout at %d columns hides an RTT column: %+v", w, lay)
+				}
+			case ViewVariability:
+				if !lay.showStDev || !lay.showJttr || !lay.showJavg {
+					t.Fatalf("layout at %d columns hides an RTT column: %+v", w, lay)
+				}
+			}
+			// Narrow the terminal to exactly the layout's width, so a cell
+			// that spills pushes its row past the edge.
+			fit := lay.computeWidth()
+			m.width = fit
+			if got := m.getLayout(); got != lay {
+				t.Fatalf("layout changed at %d columns: %+v, was %+v", fit, got, lay)
+			}
+			view := m.View()
+			assertFits(t, "hop table", view, fit, h)
+			plain := stripANSI(view)
+			if !strings.Contains(plain, "198.51.100.102") {
+				t.Errorf("view does not show the divergent hop:\n%s", plain)
+			}
+		})
+	}
+}
+
 // TestColumnView_WideCharactersFit: target names and hostnames made of wide
 // characters are cut by display cells, so no pane is wider than its share
 // of the terminal.
