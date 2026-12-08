@@ -1298,21 +1298,16 @@ func (m Model) renderHop(h *hop.Hop, deltas []time.Duration, maxDeltaTTL int) st
 	}
 	parts = append(parts, fmt.Sprintf("%-7s", formatDurationCells(h.AvgRTT(), 7)))
 	if layout.showBest {
-		parts = append(parts, fmt.Sprintf("%-7s", formatDuration(h.GetMinRTT())))
+		parts = append(parts, fmt.Sprintf("%-7s", formatDurationCells(h.GetMinRTT(), 7)))
 	}
 	if layout.showWrst {
-		parts = append(parts, fmt.Sprintf("%-7s", formatDuration(h.GetMaxRTT())))
+		parts = append(parts, fmt.Sprintf("%-7s", formatDurationCells(h.GetMaxRTT(), 7)))
 	}
 	if layout.showStDev {
-		stdev := h.StDev()
-		if stdev == 0 {
-			parts = append(parts, fmt.Sprintf("%-7s", "-"))
-		} else {
-			parts = append(parts, fmt.Sprintf("%-7s", fmt.Sprintf("%.1f", stdev)))
-		}
+		parts = append(parts, fmt.Sprintf("%-7s", formatStDevCells(h.StDev(), 7)))
 	}
 	if layout.showLast {
-		parts = append(parts, fmt.Sprintf("%-7s", formatDuration(h.GetLastRTT())))
+		parts = append(parts, fmt.Sprintf("%-7s", formatDurationCells(h.GetLastRTT(), 7)))
 	}
 
 	// New columns from M4 (reuse the primary node computed above for the loss cell).
@@ -1320,7 +1315,7 @@ func (m Model) renderHop(h *hop.Hop, deltas []time.Duration, maxDeltaTTL int) st
 	if layout.showDelta {
 		if h.TTL < len(deltas) && deltas[h.TTL] != 0 {
 			d := deltas[h.TTL]
-			deltaStr := fmt.Sprintf("%-7s", formatDelta(d))
+			deltaStr := fmt.Sprintf("%-7s", formatDeltaCells(d, 7))
 			if h.TTL == maxDeltaTTL {
 				parts = append(parts, amberStyle().Render(deltaStr))
 			} else {
@@ -1332,21 +1327,21 @@ func (m Model) renderHop(h *hop.Hop, deltas []time.Duration, maxDeltaTTL int) st
 	}
 	if layout.showGMean {
 		if pn != nil {
-			parts = append(parts, fmt.Sprintf("%-7s", formatDuration(pn.GeoMean())))
+			parts = append(parts, fmt.Sprintf("%-7s", formatDurationCells(pn.GeoMean(), 7)))
 		} else {
 			parts = append(parts, fmt.Sprintf("%-7s", "-"))
 		}
 	}
 	if layout.showJttr {
 		if pn != nil {
-			parts = append(parts, fmt.Sprintf("%-7s", formatDuration(pn.Jitter())))
+			parts = append(parts, fmt.Sprintf("%-7s", formatDurationCells(pn.Jitter(), 7)))
 		} else {
 			parts = append(parts, fmt.Sprintf("%-7s", "-"))
 		}
 	}
 	if layout.showJavg {
 		if pn != nil {
-			parts = append(parts, fmt.Sprintf("%-7s", formatDuration(pn.JitterMean())))
+			parts = append(parts, fmt.Sprintf("%-7s", formatDurationCells(pn.JitterMean(), 7)))
 		} else {
 			parts = append(parts, fmt.Sprintf("%-7s", "-"))
 		}
@@ -1450,28 +1445,23 @@ func (m Model) renderDivergentHop(h *hop.Hop, deltas []time.Duration, maxDeltaTT
 		}
 		parts = append(parts, fmt.Sprintf("%-7s", formatDurationCells(node.AvgRTT(), 7)))
 		if layout.showBest {
-			parts = append(parts, fmt.Sprintf("%-7s", formatDuration(node.GetMinRTT())))
+			parts = append(parts, fmt.Sprintf("%-7s", formatDurationCells(node.GetMinRTT(), 7)))
 		}
 		if layout.showWrst {
-			parts = append(parts, fmt.Sprintf("%-7s", formatDuration(node.GetMaxRTT())))
+			parts = append(parts, fmt.Sprintf("%-7s", formatDurationCells(node.GetMaxRTT(), 7)))
 		}
 		if layout.showStDev {
-			stdev := node.StDev()
-			if stdev == 0 {
-				parts = append(parts, fmt.Sprintf("%-7s", "-"))
-			} else {
-				parts = append(parts, fmt.Sprintf("%-7s", fmt.Sprintf("%.1f", stdev)))
-			}
+			parts = append(parts, fmt.Sprintf("%-7s", formatStDevCells(node.StDev(), 7)))
 		}
 		if layout.showLast {
-			parts = append(parts, fmt.Sprintf("%-7s", formatDuration(node.GetLastRTT())))
+			parts = append(parts, fmt.Sprintf("%-7s", formatDurationCells(node.GetLastRTT(), 7)))
 		}
 
 		// New columns from M4
 		if layout.showDelta {
 			if i == 0 && h.TTL < len(deltas) && deltas[h.TTL] != 0 {
 				d := deltas[h.TTL]
-				deltaStr := fmt.Sprintf("%-7s", formatDelta(d))
+				deltaStr := fmt.Sprintf("%-7s", formatDeltaCells(d, 7))
 				if h.TTL == maxDeltaTTL {
 					parts = append(parts, amberStyle().Render(deltaStr))
 				} else {
@@ -1482,13 +1472,13 @@ func (m Model) renderDivergentHop(h *hop.Hop, deltas []time.Duration, maxDeltaTT
 			}
 		}
 		if layout.showGMean {
-			parts = append(parts, fmt.Sprintf("%-7s", formatDuration(node.GeoMean())))
+			parts = append(parts, fmt.Sprintf("%-7s", formatDurationCells(node.GeoMean(), 7)))
 		}
 		if layout.showJttr {
-			parts = append(parts, fmt.Sprintf("%-7s", formatDuration(node.Jitter())))
+			parts = append(parts, fmt.Sprintf("%-7s", formatDurationCells(node.Jitter(), 7)))
 		}
 		if layout.showJavg {
-			parts = append(parts, fmt.Sprintf("%-7s", formatDuration(node.JitterMean())))
+			parts = append(parts, fmt.Sprintf("%-7s", formatDurationCells(node.JitterMean(), 7)))
 		}
 		if layout.showSpark {
 			parts = append(parts, renderSparkline(node.SparklineData(), 14))
@@ -1625,6 +1615,34 @@ func formatDurationCells(d time.Duration, n int) string {
 		return s
 	}
 	return truncateCells(s, n)
+}
+
+// formatDeltaCells is formatDelta in at most n cells: the sign, then the
+// magnitude as formatDurationCells writes it in the cells left.
+func formatDeltaCells(d time.Duration, n int) string {
+	s := formatDelta(d)
+	if lipgloss.Width(s) <= n || n < 2 {
+		return s
+	}
+	prefix := "+"
+	if d < 0 {
+		prefix = "-"
+		d = -d
+	}
+	return prefix + formatDurationCells(d, n-1)
+}
+
+// formatStDevCells writes a standard deviation in milliseconds, as the
+// StDev column shows it, in at most n cells.
+func formatStDevCells(ms float64, n int) string {
+	if ms == 0 {
+		return "-"
+	}
+	s := fmt.Sprintf("%.1f", ms)
+	if len(s) <= n {
+		return s
+	}
+	return formatDurationCells(time.Duration(ms*float64(time.Millisecond)), n)
 }
 
 // computeIPColWidth returns the max IP-string length across all hops,
