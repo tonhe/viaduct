@@ -52,6 +52,7 @@ func (m Model) onMainKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 		m.startTime = time.Now()
 		for _, s := range m.sessions {
 			s.table.ResetAll()
+			s.debug.Reset()
 			s.probeCount = 0
 			s.unsentRounds = 0
 			if s.alertEngine != nil {
